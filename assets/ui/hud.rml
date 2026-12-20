@@ -1,0 +1,23 @@
+<rml>
+<head>
+    <title>HUD</title>
+    <link type="text/rcss" href="hud.rcss"/>
+</head>
+<body data-model="hud">
+    <div id="painel">
+        <h1>Relatividade</h1>
+        <p class="sub">esqueleto C++ · SDL3 + RmlUi + Luau · SDL_GPU ou OpenGL</p>
+        <div class="linha"><span class="rotulo">Gravidade</span><span class="valor">{{gravity}}</span></div>
+        <p class="script" data-if="message != ''">{{message}}</p>
+        <div class="linha"><span class="rotulo">Quadros/s</span><span class="valor">{{fps}}</span></div>
+        <div class="linha"><span class="rotulo">Gráficos</span><span class="valor">{{driver}}</span></div>
+        <div class="linha"><span class="rotulo">Áudio</span><span class="valor">{{audio}}</span></div>
+        <div class="linha"><span class="rotulo">Triângulos</span><span class="valor">{{triangles}}</span></div>
+        <button data-event-click="rotate_gravity">Girar gravidade (G)</button>
+        <button data-event-click="toggle_spin">
+            <span data-if="spinning">Pausar giro</span><span data-if="!spinning">Retomar giro</span>
+        </button>
+    </div>
+    <p id="dica">Arraste para girar a câmera · roda do mouse para aproximar · Esc sai</p>
+</body>
+</rml>

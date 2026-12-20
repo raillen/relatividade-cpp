@@ -1,0 +1,100 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(Relatividade
+    VERSION 0.1.0
+    DESCRIPTION "Metroidvania infinito inspirado em Relatividade, de M. C. Escher"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Tipo de build" FORCE)
+endif()
+
+option(RELATIVIDADE_TESTS "Compila os testes (doctest + CTest)" ON)
+
+# Todas as bibliotecas de terceiros, com versao fixa.
+include(cmake/Dependencies.cmake)
+include(cmake/Shaders.cmake)
+
+# ---------------------------------------------------------------------------
+# Biblioteca do motor (tudo menos o main), para os testes poderem usar.
+# ---------------------------------------------------------------------------
+add_library(relatividade_core STATIC
+    src/model.cpp
+    src/audio.cpp
+    src/script.cpp
+    src/ui.cpp
+    src/render/common.cpp
+    src/render/gpu_backend.cpp
+    src/render/gl_backend.cpp
+    # Backends oficiais do RmlUi (vem do pacote do RmlUi):
+    # plataforma SDL3, renderizador SDL_GPU e renderizador OpenGL 3 (fallback).
+    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Platform_SDL.cpp
+    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_SDL_GPU.cpp
+    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp
+)
+target_include_directories(relatividade_core PUBLIC src ${rmlui_SOURCE_DIR}/Backends)
+target_compile_definitions(relatividade_core PUBLIC RMLUI_SDL_VERSION_MAJOR=3 GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
+target_link_libraries(relatividade_core PUBLIC
+    SDL3::SDL3
+    SDL3_image::SDL3_image
+    RmlUi::RmlUi
+    fastgltf::fastgltf
+    glm::glm
+    miniaudio
+    Luau.VM
+    Luau.Compiler
+)
+if(MSVC)
+    target_compile_options(relatividade_core PRIVATE /W4)
+else()
+    target_compile_options(relatividade_core PRIVATE -Wall -Wextra)
+endif()
+
+# ---------------------------------------------------------------------------
+# Executavel do jogo
+# ---------------------------------------------------------------------------
+add_executable(relatividade src/main.cpp)
+target_link_libraries(relatividade PRIVATE relatividade_core)
+
+# SDL_GPU: GLSL -> SPIR-V no build. OpenGL: GLSL 330 copiado como texto.
+relatividade_compile_shaders(relatividade
+    shaders/spirv/mesh.vert
+    shaders/spirv/mesh.frag
+)
+relatividade_copy_gl_shaders(relatividade
+    shaders/gl/mesh.vert
+    shaders/gl/mesh.frag
+)
+
+# Copia assets (modelos, UI, fontes) para perto do executavel a cada build,
+# assim mudar um .rml ou .rcss nao exige recompilar nada.
+add_custom_target(relatividade_assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:relatividade>/assets
+    COMMENT "Copiando assets")
+add_dependencies(relatividade relatividade_assets)
+
+# ---------------------------------------------------------------------------
+# Testes
+# ---------------------------------------------------------------------------
+if(RELATIVIDADE_TESTS)
+    enable_testing()
+    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp)
+    target_link_libraries(relatividade_tests PRIVATE relatividade_core doctest::doctest)
+    target_compile_definitions(relatividade_tests PRIVATE
+        RELATIVIDADE_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    add_test(NAME unidade COMMAND relatividade_tests)
+
+    # Teste de fumaca: abre a janela, desenha alguns quadros e salva um print.
+    # Precisa de um driver de video (no CI Linux: Xvfb + lavapipe).
+    add_test(NAME fumaca_sdl_gpu
+        COMMAND relatividade --renderer gpu --no-audio --frames 30 --screenshot ${CMAKE_BINARY_DIR}/fumaca-gpu.png)
+    add_test(NAME fumaca_opengl
+        COMMAND relatividade --renderer opengl --no-audio --frames 30 --screenshot ${CMAKE_BINARY_DIR}/fumaca-opengl.png)
+    set_tests_properties(fumaca_sdl_gpu fumaca_opengl PROPERTIES LABELS "gpu")
+endif()

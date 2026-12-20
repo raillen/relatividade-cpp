@@ -1,0 +1,48 @@
+# CI proposto. AINDA NAO FOI EXECUTADO no GitHub (o projeto nao foi enviado).
+# Linux: compila, roda os testes e o teste de fumaca na GPU de software
+# (Mesa lavapipe + Xvfb) nos dois backends, SDL_GPU e OpenGL, e guarda os prints.
+# Windows e macOS entram depois que o SDL_shadercross gerar DXIL e MSL.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools libfreetype-dev \
+            mesa-vulkan-drivers libgl1-mesa-dri libvulkan-dev xvfb \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev libdecor-0-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev
+
+      - name: Cache das dependencias baixadas
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Configurar
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Compilar
+        run: cmake --build build
+
+      - name: Testes (inclui teste de fumaca com GPU de software)
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          xvfb-run -a -s "-screen 0 1280x720x24" ctest --test-dir build --output-on-failure
+
+      - name: Guardar prints dos testes de fumaca (SDL_GPU e OpenGL)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fumaca
+          path: build/fumaca-*.png
