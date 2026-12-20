@@ -5,3 +5,4 @@ compile_commands.json
 *.png
 !docs/imagens/*.png
 build-web/
+!assets/**/*.png
