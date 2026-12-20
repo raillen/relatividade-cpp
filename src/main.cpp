@@ -29,6 +29,8 @@
 //   --no-panel                  esconde o painel de ajustes
 //   --tab camera|giro|notas|controles  aba do painel aberta no inicio
 //   --no-save                   nao le nem grava ajustes e notas
+//   --map ARQ.map               mapa (padrao: assets/maps/sala.map). No desktop, o jogo
+//                               relê o arquivo quando ele muda e continua de onde estava.
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -39,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -53,6 +56,7 @@
 #include "game/tour.h"
 #include "game/view.h"
 #include "game/world.h"
+#include "map/map_file.h"
 #include "model.h"
 #include "render/backend.h"
 #include "script.h"
@@ -77,6 +81,7 @@ struct Options {
     bool panel = true;
     int tab = -1;
     bool save = true;
+    std::filesystem::path map;  // vazio = assets/maps/sala.map
 };
 
 Options parse_args(int argc, char** argv) {
@@ -104,6 +109,7 @@ Options parse_args(int argc, char** argv) {
             o.tab = t == "giro" ? 1 : t == "notas" ? 2 : t == "controles" ? 3 : 0;
         }
         else if (a == "--no-save") o.save = false;
+        else if (a == "--map" && has_next) o.map = argv[++i];
     }
     // Testes automaticos nao mexem nos ajustes e notas de quem joga.
     if (o.frames > 0) o.save = false;
@@ -160,9 +166,13 @@ struct App {
     game::RatingRequest asked{game::SurfaceId::Floor, game::SurfaceId::Floor};  // giro da pergunta aberta
     MeshHandle room_colored = kNoMesh, room_plain = kNoMesh, cube = kNoMesh, colmeia = kNoMesh;
     glm::mat4 colmeia_transform{1.0f};
+    std::optional<game::Box> colmeia_bounds;  // colisao da casa-colmeia
     glm::vec3 look_forward{0.0f, 0.0f, -1.0f};  // para onde a camera olhou no ultimo quadro (tecla G)
     bool key_switch = false;                     // G apertado, esperando o proximo quadro
 
+    std::filesystem::path map_path;                 // o .map em uso
+    std::filesystem::file_time_type map_time{};     // ultima mudanca vista do arquivo
+    float map_check_timer = 0.0f;
     std::filesystem::path data_dir;  // ajustes e notas
     std::string saved_settings;
     Uint64 last_ticks = 0;
@@ -182,6 +192,8 @@ struct App {
     bool iterate();                    // false = sair
     void shutdown();
 
+    bool load_world(bool first);  // le e monta o mapa; no inicio, cai para o gerador se falhar
+    void watch_map(float dt);
     void on_switch(const game::GravitySwitch& sw);
     void set_tour(bool on);
     void refresh_notes();
@@ -221,20 +233,18 @@ bool App::init(int argc, char** argv) {
     SDL_Log("Graficos: %s", backend->description().c_str());
 
     // --- Mundo --------------------------------------------------------------------
-    room = game::build_room();
+    map_path = opt.map.empty() ? assets / "maps" / "sala.map" : opt.map;
     std::string error;
     if (auto model = load_gltf(assets / "models" / "casa-colmeia.gltf", &error)) {
         // Mesmo lugar do prototipo: no chao, perto do canto sudeste, com colisao.
         colmeia_transform = game::placement(*model, game::SurfaceId::Floor, 6.2f, 7.2f, 5.2f, 0.3f, false);
-        room.boxes.push_back(game::transformed_bounds(*model, colmeia_transform));
         colmeia = backend->upload_mesh(*model);
+        colmeia_bounds = game::transformed_bounds(*model, colmeia_transform);
     } else {
         SDL_Log("Modelo: %s", error.c_str());
     }
-    room_colored = backend->upload_mesh(game::room_mesh(room, true));
-    room_plain = backend->upload_mesh(game::room_mesh(room, false));
     cube = backend->upload_mesh(game::unit_cube());
-    player = std::make_unique<game::Player>(room);
+    load_world(true);
     rig.reset(*player);
 
     // --- Audio espacial: um sino perto da casa-colmeia ---------------------------
@@ -276,6 +286,64 @@ bool App::init(int argc, char** argv) {
 
     last_ticks = SDL_GetTicksNS();
     return true;
+}
+
+bool App::load_world(bool first) {
+    std::string error;
+    std::optional<game::Room> next;
+    if (auto m = map::load_map(map_path, &error)) next = game::compile_room(*m, &error);
+    std::error_code ec;
+    map_time = std::filesystem::last_write_time(map_path, ec);
+    if (!next) {
+        SDL_Log("Mapa: %s", error.c_str());
+        if (!first) return false;  // ao recarregar, fica com o mapa que ja estava
+        SDL_Log("Mapa: usando a sala do gerador (build_room_map)");
+        next = game::build_room();
+    }
+    // Guarda onde o jogador estava, para continuar dali.
+    std::optional<game::SpawnPoint> here;
+    float pitch = 0.0f;
+    if (player) {
+        here = game::SpawnPoint{player->feet(), player->surface_id(), player->yaw, player->frame()};
+        pitch = player->pitch;
+    }
+    const game::StairMode mode = player ? player->stair_mode : game::StairMode::Instant;
+    player.reset();  // a fisica aponta para o Room antigo
+    room = std::move(*next);
+    if (colmeia_bounds) room.add_blocker(*colmeia_bounds);
+    if (room_colored != kNoMesh) backend->release_mesh(room_colored);
+    if (room_plain != kNoMesh) backend->release_mesh(room_plain);
+    room_colored = backend->upload_mesh(game::room_mesh(room, true));
+    room_plain = backend->upload_mesh(game::room_mesh(room, false));
+    player = std::make_unique<game::Player>(room);
+    player->stair_mode = mode;
+    if (here) {
+        player->respawn(*here);
+        player->pitch = pitch;
+    }
+    SDL_Log("Mapa: %s (%zu brushes, %zu escadas, %zu volumes, %d pedacos de colisao)",
+            map_path.filename().string().c_str(), room.solids.size(), room.stairs.size(), room.volumes.size(),
+            room.chunk_count);
+    return true;
+}
+
+// No desktop, relê o .map quando o arquivo muda (o gerador ou um editor gravou).
+void App::watch_map(float dt) {
+#ifndef __EMSCRIPTEN__
+    map_check_timer -= dt;
+    if (map_check_timer > 0.0f) return;
+    map_check_timer = 0.5f;
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(map_path, ec);
+    if (ec || t == map_time) return;
+    map_time = t;
+    if (load_world(false)) {
+        hud().message = "Mapa recarregado.";
+        ui.mark_dirty();
+    }
+#else
+    (void)dt;
+#endif
 }
 
 void App::set_tour(bool on) {
@@ -431,6 +499,8 @@ bool App::iterate() {
         ui.mark_dirty();
     }
 #endif
+
+    watch_map(dt);
 
     // Pedidos da interface.
     if (s.request_rate) {

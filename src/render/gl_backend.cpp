@@ -50,6 +50,7 @@ public:
     bool init(SDL_Window* window, const std::filesystem::path& shader_dir) override;
     void shutdown() override;
     MeshHandle upload_mesh(const ModelData& model) override;
+    void release_mesh(MeshHandle mesh) override;
     Rml::RenderInterface* ui_render_interface() override { return ui_.get(); }
 
     bool begin_frame() override;
@@ -189,6 +190,16 @@ bool GlBackend::init(SDL_Window* window, const std::filesystem::path& shader_dir
     return true;
 }
 
+void GlBackend::release_mesh(MeshHandle mesh) {
+    if (mesh < 0 || mesh >= static_cast<MeshHandle>(meshes_.size())) return;
+    GlMesh& m = meshes_[static_cast<std::size_t>(mesh)];
+    if (m.vao == 0) return;
+    glDeleteBuffers(1, &m.vbo);
+    glDeleteBuffers(1, &m.ebo);
+    glDeleteVertexArrays(1, &m.vao);
+    m = GlMesh{};
+}
+
 MeshHandle GlBackend::upload_mesh(const ModelData& model) {
     if (model.vertices.empty() || model.indices.empty()) return kNoMesh;
     GlMesh m;
@@ -261,6 +272,7 @@ void GlBackend::draw_scene(const SceneFrame& frame) {
     for (const DrawItem& item : frame.items) {
         if (item.mesh < 0 || item.mesh >= static_cast<MeshHandle>(meshes_.size())) continue;
         const GlMesh& m = meshes_[static_cast<std::size_t>(item.mesh)];
+        if (m.vao == 0) continue;
         glUniformMatrix4fv(loc_model_, 1, GL_FALSE, glm::value_ptr(item.transform));
         glUniform4fv(loc_tint_, 1, glm::value_ptr(item.tint));
         glBindVertexArray(m.vao);
@@ -295,6 +307,7 @@ void GlBackend::shutdown() {
     ui_.reset();
     if (glad_loaded_) {
         for (const GlMesh& m : meshes_) {
+            if (m.vao == 0) continue;
             glDeleteBuffers(1, &m.vbo);
             glDeleteBuffers(1, &m.ebo);
             glDeleteVertexArrays(1, &m.vao);

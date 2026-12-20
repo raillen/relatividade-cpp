@@ -105,6 +105,8 @@ public:
 
     // Envia uma malha para a GPU. Devolve kNoMesh se falhar.
     virtual MeshHandle upload_mesh(const ModelData& model) = 0;
+    // Libera a malha (ao recarregar o mapa). O handle deixa de desenhar.
+    virtual void release_mesh(MeshHandle mesh) = 0;
 
     // O RenderInterface do RmlUi que combina com este backend.
     virtual Rml::RenderInterface* ui_render_interface() = 0;

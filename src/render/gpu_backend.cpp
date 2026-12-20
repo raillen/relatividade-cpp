@@ -28,6 +28,7 @@ public:
     bool init(SDL_Window* window, const std::filesystem::path& shader_dir) override;
     void shutdown() override;
     MeshHandle upload_mesh(const ModelData& model) override;
+    void release_mesh(MeshHandle mesh) override;
     Rml::RenderInterface* ui_render_interface() override { return ui_.get(); }
 
     bool begin_frame() override;
@@ -154,6 +155,15 @@ SDL_GPUShader* SdlGpuBackend::load_shader(const std::filesystem::path& path, SDL
     return shader;
 }
 
+void SdlGpuBackend::release_mesh(MeshHandle mesh) {
+    if (mesh < 0 || mesh >= static_cast<MeshHandle>(meshes_.size())) return;
+    GpuMesh& m = meshes_[static_cast<std::size_t>(mesh)];
+    if (!m.vertices) return;
+    SDL_ReleaseGPUBuffer(device_, m.vertices);
+    SDL_ReleaseGPUBuffer(device_, m.indices);
+    m = GpuMesh{};
+}
+
 MeshHandle SdlGpuBackend::upload_mesh(const ModelData& model) {
     if (model.vertices.empty() || model.indices.empty()) return kNoMesh;
     const auto vb_size = static_cast<Uint32>(model.vertices.size() * sizeof(MeshVertex));
@@ -264,6 +274,7 @@ void SdlGpuBackend::draw_scene(const SceneFrame& frame) {
     for (const DrawItem& item : frame.items) {
         if (item.mesh < 0 || item.mesh >= static_cast<MeshHandle>(meshes_.size())) continue;
         const GpuMesh& mesh = meshes_[static_cast<std::size_t>(item.mesh)];
+        if (!mesh.vertices) continue;
         vu.model = item.transform;
         vu.tint = item.tint;
         SDL_PushGPUVertexUniformData(cmd_, 0, &vu, sizeof(vu));
@@ -330,6 +341,7 @@ void SdlGpuBackend::shutdown() {
     if (ui_) ui_->Shutdown();
     ui_.reset();
     for (const GpuMesh& m : meshes_) {
+        if (!m.vertices) continue;
         SDL_ReleaseGPUBuffer(device_, m.vertices);
         SDL_ReleaseGPUBuffer(device_, m.indices);
     }
