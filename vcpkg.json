@@ -1,0 +1,6 @@
+{
+  "name": "relatividade",
+  "version-string": "0.1.0",
+  "description": "Usado so no Windows pelo run.ps1: traz a FreeType (fontes do RmlUi). No Linux a FreeType vem do sistema.",
+  "dependencies": [ "freetype" ]
+}
