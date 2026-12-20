@@ -38,11 +38,11 @@ public:
 
     bool init(SDL_Window* window, const std::filesystem::path& shader_dir) override;
     void shutdown() override;
-    bool upload_model(const ModelData& model) override;
+    MeshHandle upload_mesh(const ModelData& model) override;
     Rml::RenderInterface* ui_render_interface() override { return ui_.get(); }
 
     bool begin_frame() override;
-    void draw_scene(const Camera& camera) override;
+    void draw_scene(const SceneFrame& frame) override;
     void begin_ui() override {
         ui_->SetViewport(width_, height_);
         ui_->BeginFrame();
@@ -60,9 +60,13 @@ private:
     bool glad_loaded_ = false;
     std::unique_ptr<RenderInterface_GL3> ui_;
     GLuint program_ = 0;
-    GLint loc_view_proj_ = -1, loc_model_ = -1, loc_light_dir_ = -1, loc_fog_color_ = -1;
-    GLuint vao_ = 0, vbo_ = 0, ebo_ = 0;
-    GLsizei index_count_ = 0;
+    GLint loc_view_proj_ = -1, loc_model_ = -1, loc_tint_ = -1;
+    GLint loc_sun_ = -1, loc_fill_ = -1, loc_hemi_sky_ = -1, loc_hemi_ground_ = -1, loc_fog_ = -1, loc_fog_range_ = -1;
+    struct GlMesh {
+        GLuint vao = 0, vbo = 0, ebo = 0;
+        GLsizei index_count = 0;
+    };
+    std::vector<GlMesh> meshes_;
     int width_ = 0, height_ = 0;
     std::string description_ = "OpenGL";
 };
@@ -73,6 +77,12 @@ std::string read_text(const std::filesystem::path& path) {
     if (!data) return {};
     std::string text(static_cast<const char*>(data), size);
     SDL_free(data);
+#ifdef __EMSCRIPTEN__
+    // WebGL2 usa GLSL ES 3.00: troca so a primeira linha e define a precisao.
+    const auto eol = text.find('\n');
+    if (text.rfind("#version 330 core", 0) == 0 && eol != std::string::npos)
+        text = "#version 300 es\nprecision highp float;\n" + text.substr(eol + 1);
+#endif
     return text;
 }
 
@@ -152,8 +162,13 @@ bool GlBackend::init(SDL_Window* window, const std::filesystem::path& shader_dir
     if (!program_) return false;
     loc_view_proj_ = glGetUniformLocation(program_, "view_proj");
     loc_model_ = glGetUniformLocation(program_, "model");
-    loc_light_dir_ = glGetUniformLocation(program_, "light_dir");
-    loc_fog_color_ = glGetUniformLocation(program_, "fog_color");
+    loc_tint_ = glGetUniformLocation(program_, "tint");
+    loc_sun_ = glGetUniformLocation(program_, "sun");
+    loc_fill_ = glGetUniformLocation(program_, "fill");
+    loc_hemi_sky_ = glGetUniformLocation(program_, "hemi_sky");
+    loc_hemi_ground_ = glGetUniformLocation(program_, "hemi_ground");
+    loc_fog_ = glGetUniformLocation(program_, "fog_color");
+    loc_fog_range_ = glGetUniformLocation(program_, "fog_range");
 
     ui_ = std::make_unique<RenderInterface_GL3>();
     if (!*ui_) {
@@ -163,15 +178,17 @@ bool GlBackend::init(SDL_Window* window, const std::filesystem::path& shader_dir
     return true;
 }
 
-bool GlBackend::upload_model(const ModelData& model) {
-    glGenVertexArrays(1, &vao_);
-    glGenBuffers(1, &vbo_);
-    glGenBuffers(1, &ebo_);
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+MeshHandle GlBackend::upload_mesh(const ModelData& model) {
+    if (model.vertices.empty() || model.indices.empty()) return kNoMesh;
+    GlMesh m;
+    glGenVertexArrays(1, &m.vao);
+    glGenBuffers(1, &m.vbo);
+    glGenBuffers(1, &m.ebo);
+    glBindVertexArray(m.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(model.vertices.size() * sizeof(MeshVertex)),
                  model.vertices.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(model.indices.size() * sizeof(uint32_t)),
                  model.indices.data(), GL_STATIC_DRAW);
     const auto stride = static_cast<GLsizei>(sizeof(MeshVertex));
@@ -182,8 +199,10 @@ bool GlBackend::upload_model(const ModelData& model) {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(MeshVertex, color)));
     glBindVertexArray(0);
-    index_count_ = static_cast<GLsizei>(model.indices.size());
-    return glGetError() == GL_NO_ERROR;
+    m.index_count = static_cast<GLsizei>(model.indices.size());
+    if (glGetError() != GL_NO_ERROR) return kNoMesh;
+    meshes_.push_back(m);
+    return static_cast<MeshHandle>(meshes_.size() - 1);
 }
 
 bool GlBackend::begin_frame() {
@@ -191,7 +210,8 @@ bool GlBackend::begin_frame() {
     return width_ > 0 && height_ > 0;
 }
 
-void GlBackend::draw_scene(const Camera& camera) {
+void GlBackend::draw_scene(const SceneFrame& frame) {
+    const glm::vec3 sky = frame.lighting.sky_color;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, width_, height_);
     glDisable(GL_SCISSOR_TEST);
@@ -201,33 +221,42 @@ void GlBackend::draw_scene(const Camera& camera) {
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(kSkyColor.r, kSkyColor.g, kSkyColor.b, kSkyColor.a);
+    glClearColor(sky.r, sky.g, sky.b, 1.0f);
+#ifdef __EMSCRIPTEN__
+    glClearDepthf(1.0f);
+#else
     glClearDepth(1.0);
+#endif
     glClearStencil(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-    if (index_count_ > 0) {
-        // A projecao do projeto da profundidade 0..1; o OpenGL quer -1..1.
-        // Esta matriz faz z' = 2z - w, sem precisar de glClipControl (GL 4.5).
-        glm::mat4 to_gl_depth(1.0f);
-        to_gl_depth[2][2] = 2.0f;
-        to_gl_depth[3][2] = -1.0f;
-        const glm::mat4 vp =
-            to_gl_depth * view_projection(camera, static_cast<float>(width_) / static_cast<float>(height_));
-        const glm::mat4 model(1.0f);
-        const glm::vec4 light = light_direction_and_ambient();
-        const glm::vec4 fog(glm::vec3(kSkyColor), camera.far_plane * 0.6f);
+    // A projecao do projeto da profundidade 0..1; o OpenGL quer -1..1.
+    // Esta matriz faz z' = 2z - w, sem precisar de glClipControl (GL 4.5).
+    glm::mat4 to_gl_depth(1.0f);
+    to_gl_depth[2][2] = 2.0f;
+    to_gl_depth[3][2] = -1.0f;
+    const glm::mat4 vp =
+        to_gl_depth * view_projection(frame.camera, static_cast<float>(width_) / static_cast<float>(height_));
+    const MeshFragmentUniforms l = fragment_uniforms(frame.lighting);
 
-        glUseProgram(program_);
-        glUniformMatrix4fv(loc_view_proj_, 1, GL_FALSE, glm::value_ptr(vp));
-        glUniformMatrix4fv(loc_model_, 1, GL_FALSE, glm::value_ptr(model));
-        glUniform4fv(loc_light_dir_, 1, glm::value_ptr(light));
-        glUniform4fv(loc_fog_color_, 1, glm::value_ptr(fog));
-        glBindVertexArray(vao_);
-        glDrawElements(GL_TRIANGLES, index_count_, GL_UNSIGNED_INT, nullptr);
-        glBindVertexArray(0);
-        glUseProgram(0);
+    glUseProgram(program_);
+    glUniformMatrix4fv(loc_view_proj_, 1, GL_FALSE, glm::value_ptr(vp));
+    glUniform4fv(loc_sun_, 1, glm::value_ptr(l.sun));
+    glUniform4fv(loc_fill_, 1, glm::value_ptr(l.fill));
+    glUniform4fv(loc_hemi_sky_, 1, glm::value_ptr(l.hemi_sky));
+    glUniform4fv(loc_hemi_ground_, 1, glm::value_ptr(l.hemi_ground));
+    glUniform4fv(loc_fog_, 1, glm::value_ptr(l.fog));
+    glUniform4fv(loc_fog_range_, 1, glm::value_ptr(l.fog_range));
+    for (const DrawItem& item : frame.items) {
+        if (item.mesh < 0 || item.mesh >= static_cast<MeshHandle>(meshes_.size())) continue;
+        const GlMesh& m = meshes_[static_cast<std::size_t>(item.mesh)];
+        glUniformMatrix4fv(loc_model_, 1, GL_FALSE, glm::value_ptr(item.transform));
+        glUniform4fv(loc_tint_, 1, glm::value_ptr(item.tint));
+        glBindVertexArray(m.vao);
+        glDrawElements(GL_TRIANGLES, m.index_count, GL_UNSIGNED_INT, nullptr);
     }
+    glBindVertexArray(0);
+    glUseProgram(0);
     glDisable(GL_DEPTH_TEST);
 }
 
@@ -254,9 +283,12 @@ void GlBackend::shutdown() {
     if (!context_) return;
     ui_.reset();
     if (glad_loaded_) {
-        if (vbo_) glDeleteBuffers(1, &vbo_);
-        if (ebo_) glDeleteBuffers(1, &ebo_);
-        if (vao_) glDeleteVertexArrays(1, &vao_);
+        for (const GlMesh& m : meshes_) {
+            glDeleteBuffers(1, &m.vbo);
+            glDeleteBuffers(1, &m.ebo);
+            glDeleteVertexArrays(1, &m.vao);
+        }
+        meshes_.clear();
         if (program_) glDeleteProgram(program_);
         RmlGL3::Shutdown();
     }

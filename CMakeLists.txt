@@ -28,6 +28,11 @@ add_library(relatividade_core STATIC
     src/audio.cpp
     src/script.cpp
     src/ui.cpp
+    src/game/world.cpp
+    src/game/player.cpp
+    src/game/tour.cpp
+    src/game/view.cpp
+    src/game/ratings.cpp
     src/render/common.cpp
     src/render/gpu_backend.cpp
     src/render/gl_backend.cpp
@@ -48,6 +53,7 @@ target_link_libraries(relatividade_core PUBLIC
     miniaudio
     Luau.VM
     Luau.Compiler
+    Jolt
 )
 if(MSVC)
     target_compile_options(relatividade_core PRIVATE /W4)
@@ -84,7 +90,7 @@ add_dependencies(relatividade relatividade_assets)
 # ---------------------------------------------------------------------------
 if(RELATIVIDADE_TESTS)
     enable_testing()
-    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp)
+    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp tests/test_player.cpp tests/test_view.cpp)
     target_link_libraries(relatividade_tests PRIVATE relatividade_core doctest::doctest)
     target_compile_definitions(relatividade_tests PRIVATE
         RELATIVIDADE_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
@@ -96,5 +102,9 @@ if(RELATIVIDADE_TESTS)
         COMMAND relatividade --renderer gpu --no-audio --frames 30 --screenshot ${CMAKE_BINARY_DIR}/fumaca-gpu.png)
     add_test(NAME fumaca_opengl
         COMMAND relatividade --renderer opengl --no-audio --frames 30 --screenshot ${CMAKE_BINARY_DIR}/fumaca-opengl.png)
-    set_tests_properties(fumaca_sdl_gpu fumaca_opengl PROPERTIES LABELS "gpu")
+    # Passeio automatico com passo fixo: 12 s de jogo, ja no teto, em terceira pessoa.
+    add_test(NAME fumaca_passeio
+        COMMAND relatividade --renderer auto --no-audio --tour --camera 3 --dt 0.0166 --frames 700
+                --screenshot ${CMAKE_BINARY_DIR}/fumaca-passeio.png)
+    set_tests_properties(fumaca_sdl_gpu fumaca_opengl fumaca_passeio PROPERTIES LABELS "gpu")
 endif()

@@ -1,26 +1,30 @@
 #version 450
-// Fragment shader da malha: luz direcional simples + neblina.
-// Convencao do SDL_GPU para SPIR-V: uniform buffers do fragment shader ficam no set 3.
+// Fragment shader da malha: luz de ceu/chao (hemisferio), sol, luz de
+// preenchimento e neblina. Convencao do SDL_GPU para SPIR-V: uniform buffers
+// do fragment shader ficam no set 3.
 
 layout(location = 0) in vec3 in_normal;
 layout(location = 1) in vec4 in_color;
 layout(location = 2) in float in_view_depth;
 
 layout(set = 3, binding = 0) uniform LightUniforms {
-    vec4 light_dir;   // xyz: direcao PARA a luz (mundo), w: luz ambiente
-    vec4 fog_color;   // rgb: cor da neblina, a: distancia em que a neblina fecha
+    vec4 sun;          // xyz: direcao PARA o sol, w: forca
+    vec4 fill;         // xyz: direcao da luz de preenchimento, w: forca
+    vec4 hemi_sky;     // rgb: luz do ceu, a: forca da luz ambiente
+    vec4 hemi_ground;  // rgb: luz que volta do chao
+    vec4 fog_color;    // rgb: cor da neblina
+    vec4 fog_range;    // x: comeco, y: fim
 };
 
 layout(location = 0) out vec4 out_color;
 
 void main() {
     vec3 n = normalize(in_normal);
-    float diffuse = max(dot(n, normalize(light_dir.xyz)), 0.0);
-    // Luz de baixo (meia-esfera), para as faces viradas para "baixo" nao ficarem pretas:
-    // num jogo com gravidade em varias direcoes, "baixo" muda o tempo todo.
-    float bounce = max(dot(n, -normalize(light_dir.xyz)), 0.0) * 0.25;
-    vec3 lit = in_color.rgb * (light_dir.w + diffuse * 0.85 + bounce);
-    float fog = clamp(in_view_depth / fog_color.a, 0.0, 1.0);
-    fog = fog * fog;
+    // O hemisferio usa o "cima" do mundo (+Y), nao o da gravidade: a luz da sala nao gira.
+    vec3 hemi = mix(hemi_ground.rgb, hemi_sky.rgb, 0.5 + 0.5 * n.y) * hemi_sky.a;
+    vec3 light = hemi + vec3(1.0, 0.965, 0.91) * sun.w * max(dot(n, sun.xyz), 0.0)
+                      + vec3(0.91, 0.925, 1.0) * fill.w * max(dot(n, fill.xyz), 0.0);
+    vec3 lit = in_color.rgb * light;
+    float fog = smoothstep(fog_range.x, fog_range.y, in_view_depth);
     out_color = vec4(mix(lit, fog_color.rgb, fog), in_color.a);
 }
