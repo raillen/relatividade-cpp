@@ -31,7 +31,45 @@ As escolhas da stack, com as alternativas comparadas, estão no documento
 
 Tudo é baixado e compilado pelo CMake (`cmake/Dependencies.cmake`), com versão fixa.
 
-## Compilar
+## Jeito rápido: scripts de execução
+
+Os scripts conferem as dependências, compilam (só o que mudou) e rodam o jogo.
+Eles **não instalam nada**: se faltar algo, dizem o que falta e o comando para instalar.
+
+### Linux (Zorin OS, Ubuntu, Debian)
+
+```sh
+./run.sh                    # confere, compila e roda
+./run.sh --opengl           # roda com a reserva OpenGL
+./run.sh --gpu              # só SDL_GPU, sem cair para OpenGL
+./run.sh --no-audio         # sem som
+./run.sh --test             # compila e roda os testes
+./run.sh --check            # só confere as dependências
+./run.sh --debug            # build Debug com AddressSanitizer e UBSan
+./run.sh --clean            # apaga a pasta build antes
+./run.sh -- --gravity 2     # o que vem depois de -- vai direto para o jogo
+```
+
+A primeira vez baixa as bibliotecas e compila tudo: alguns minutos. Depois fica rápido.
+
+### Windows (PowerShell, ainda não testado)
+
+```powershell
+.\run.ps1
+.\run.ps1 -Renderer opengl
+.\run.ps1 -NoAudio
+.\run.ps1 -Test
+.\run.ps1 -Check
+.\run.ps1 -GameArgs '--gravity','2'
+```
+
+Precisa do Visual Studio 2022 (ou Build Tools) com "Desenvolvimento para desktop
+com C++", do Vulkan SDK e do vcpkg com a variável `VCPKG_ROOT`. O script carrega o
+ambiente do Visual Studio sozinho, e o `vcpkg.json` do projeto faz o vcpkg baixar a
+FreeType. Se o PowerShell bloquear o script, rode uma vez
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+## Compilar à mão
 
 Precisa de: CMake 3.24+, Ninja, um compilador C++20 (testado com GCC 13; Clang e MSVC devem servir, mas não foram testados),
 `glslangValidator` e FreeType.
@@ -50,10 +88,11 @@ cmake --build --preset dev
 
 ### Windows (não testado ainda)
 
-1. Instale o Vulkan SDK (traz o `glslangValidator`).
-2. Instale FreeType, por exemplo com `vcpkg install freetype`, e passe
-   `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`.
-3. `cmake --preset dev` e `cmake --build --preset dev`.
+1. Instale o Vulkan SDK (traz o `glslangValidator`) e o vcpkg.
+2. Num "Developer PowerShell for VS 2022":
+   `cmake --preset dev -DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake`
+   (o `vcpkg.json` do projeto faz ele baixar a FreeType).
+3. `cmake --build --preset dev`.
 
 ### macOS (não testado)
 
@@ -104,6 +143,8 @@ XDG_RUNTIME_DIR=$(mktemp -d) xvfb-run -a -s "-screen 0 1280x720x24" ctest --pres
 ```
 CMakeLists.txt          alvo do jogo, biblioteca do motor e testes
 CMakePresets.json       presets dev e debug (sanitizers)
+run.sh / run.ps1        conferem dependências, compilam e rodam (Linux / Windows)
+vcpkg.json              FreeType pelo vcpkg (usado no Windows)
 cmake/Dependencies.cmake  bibliotecas e versões
 cmake/Shaders.cmake       GLSL -> SPIR-V no build
 src/main.cpp            janela, escolha do backend, laço do jogo, câmera e gravidade
