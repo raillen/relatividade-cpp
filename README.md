@@ -177,7 +177,56 @@ Opções de linha de comando:
 ./build/relatividade --tour --dt 0.0166 --frames 700 --screenshot print.png
                                                           # passo fixo: o mesmo print sempre
 ./build/relatividade --no-panel --no-save                 # sem painel; não lê nem grava ajustes e notas
+./build/relatividade --map assets/maps/sala.map           # outro mapa; relê sozinho quando o arquivo muda
 ```
+
+## Mapas com brushes (fase 1 do estudo de mapas)
+
+A sala agora é um mapa de **brushes**, a ideia do TrenchBroom e do Hammer, feita em
+C++ puro (o TrenchBroom não roda no ambiente onde o código é escrito). Um brush é um
+bloco convexo definido por planos; cada face tem material e eixos U e V de textura,
+como no formato Valve 220.
+
+- **`src/map/brush.*`:** planos, faces, polígonos de cada face, volume, caixa alinhada,
+  transformação (giro + posição, com a textura indo junto) e **subtração** (CSG) para
+  abrir porta, janela ou buraco na laje.
+- **`src/map/map.*`:** entidades, chaves e a **API de montagem**: `box`, `ramp`
+  (rampa, um casco convexo de 5 faces), `stairs` e `hollow_slab` (laje oca). Toda
+  peça é montada "em pé" (Y para cima) e o giro leva para qualquer um dos quatro "cimas".
+- **`src/map/map_file.*`:** lê e grava o `.map` em texto Valve 220, com 32 unidades
+  por metro e Z para cima, como o TrenchBroom. Jogo (x, y, z) = editor (X, Z, −Y) / 32.
+- **`build_room_map()` (`src/game/world.cpp`):** o gerador da sala. `compile_room()`
+  transforma qualquer mapa no `Room` que o jogo usa.
+- **`assets/maps/sala.map`:** a sala gravada pelo gerador. Não edite à mão: mude o
+  gerador e rode `cmake --build build --target mapas`. Um teste confere que o arquivo
+  do repositório é igual ao que o gerador grava.
+
+Entidades usadas:
+
+| Entidade | Tipo | Para quê |
+| --- | --- | --- |
+| `worldspawn` | brushes | estrutura sólida |
+| `func_ilusao` | brushes | enfeite que aparece e não colide (portas e janelas) |
+| `func_grupo` + chave `_peca` | brushes | definição de uma peça reaproveitável |
+| `func_instancia` | ponto | cópia da peça: `peca`, `origin`, `cima`, `angle`. Mudou a peça, mudam todas as cópias |
+| `gravidade_escada` | brush | escada que troca de `de` para `para` no meio |
+| `gravidade_volume` | brush | dentro dele, o "cima" é o de `cima` |
+| `info_inicio` | ponto | onde o jogador nasce (`origin`, `cima`, `angle`) |
+
+Superfícies nas chaves: `chao`, `oeste`, `norte`, `teto`. Materiais `ferramenta/...`
+não aparecem: `ferramenta/bloqueio` só colide e `ferramenta/gatilho` marca volumes.
+
+A colisão vira um **corpo estático do Jolt por pedaço** de 32 m: cada brush é uma
+`BoxShape` se for caixa alinhada, ou um `ConvexHullShape` nos outros casos.
+
+As escadas agora têm **32 degraus de 0,375 m** (12 unidades do editor), na grade
+decidida no estudo; antes eram 30 de 0,4 m. A sala tem o mesmo tamanho.
+
+O jogo lê `assets/maps/sala.map` (ou `--map ARQ.map`). No desktop, ele **relê o mapa
+quando o arquivo muda** e continua de onde você estava: rode o jogo, mude o gerador,
+rode `cmake --build build --target mapas` e veja a mudança sem fechar. Se o mapa
+tiver erro ao abrir, o jogo usa a sala do gerador; ao reler, fica com o mapa anterior
+e escreve o erro no log, com a linha.
 
 ## Versão web (navegador)
 
@@ -211,6 +260,15 @@ O que muda em relação ao desktop:
 ctest --preset dev
 ```
 
+- `unidade`, mapas: caixa e rampa viram faces certas; escada da API girada para a
+  parede oeste; laje oca e porta por subtração (volume certo, buraco vazio); textura
+  que acompanha o brush; conversão de eixos; leitura de um cubo escrito como o
+  TrenchBroom escreve; erro com número da linha; escrever e ler de volta dá o mesmo
+  mapa (e o mesmo texto); `assets/maps/sala.map` igual ao gerador; peças ligadas
+  (mudou a peça, mudam as cópias); escadas, casas e início da sala; malha; raio e
+  sobreposição em brush inclinado; personagem sobe uma rampa (casco convexo no Jolt);
+  colisão em pedaços; volume de gravidade troca o "cima" (e só avisa uma vez no modo
+  que só avisa); mapas com erro.
 - `unidade`: carrega a casa-colmeia e confere índices e tamanho; confere que um som
   à direita passa para a esquerda quando a gravidade vira de cabeça para baixo;
   roda Luau, passa a gravidade como `vector` e confere que a sandbox bloqueia
@@ -250,7 +308,11 @@ vcpkg.json              FreeType pelo vcpkg (usado no Windows)
 cmake/Dependencies.cmake  bibliotecas e versões
 cmake/Shaders.cmake       GLSL -> SPIR-V no build
 src/main.cpp            janela, escolha do backend, laço do jogo (callbacks do SDL3)
-src/game/world.*        a sala: superfícies, caixas, escadas, malha, raio, personagem de caixas
+src/map/brush.*         brushes: planos, faces, polígonos, transformação, subtração (CSG)
+src/map/map.*           entidades, peças ligadas (func_instancia) e API de montagem
+src/map/map_file.*      leitura e escrita do .map (Valve 220, 32 unidades por metro)
+src/game/world.*        superfícies, gerador da sala (build_room_map), compile_room, malha, raio
+tools/gerar_mapas.cpp   relatividade_mapas: grava assets/maps/sala.map (alvo `mapas`)
 src/game/player.*       personagem com Jolt CharacterVirtual e troca de gravidade
 src/game/view.*         câmera em 1ª e 3ª pessoa, modos Giro, Contínuo e Corte, vinheta
 src/game/tour.*         passeio automático (mesma rota do protótipo)
@@ -266,6 +328,7 @@ src/model.*             leitura de glTF/GLB com fastgltf
 src/ui.*                RmlUi: contexto, data binding
 shaders/spirv/          mesh.vert e mesh.frag (GLSL 450 -> SPIR-V)
 shaders/gl/             mesh.vert e mesh.frag (GLSL 330, OpenGL)
+assets/maps/            sala.map (gerado; não editar à mão)
 assets/models/          casa-colmeia.gltf (PolyCraft)
 assets/ui/              hud.rml e hud.rcss (painel, pergunta de tontura, vinheta, mira, nariz)
 assets/scripts/         main.luau (exemplo: responde à troca de gravidade)
@@ -317,6 +380,9 @@ prédios), ligado ao miniaudio como um nó, como no exemplo `engine_steamaudio.c
 - O renderizador SDL_GPU do RmlUi ainda não faz sombras de caixa, filtros,
   gradientes nem máscaras de recorte.
 - Só a cor base dos materiais; texturas do glTF ainda não são usadas.
+- Os mapas ainda não têm texturas (só a cor do material), luz própria nem modelos
+  glTF como entidade: isso é a fase 2 do estudo de mapas. Peças (`func_instancia`)
+  ainda não levam entidades de gravidade dentro delas.
 - Steam Audio e streaming de mapa ainda não entraram. A cidade vertical ao fundo,
   os outros modelos dos geradores (poste, ipê, jacarandá) e o efeito PS1 do
   protótipo web também ainda não.

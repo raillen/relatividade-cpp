@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -53,6 +54,7 @@ struct Player::Impl {
     JPH::PhysicsSystem physics;
     JPH::Ref<JPH::CharacterVirtual> character;
     JPH::CharacterVirtual::ExtendedUpdateSettings update_settings;
+    int static_bodies = 0;
 };
 
 // O alocador do Jolt precisa existir antes do Impl (os filtros alocam memoria).
@@ -64,22 +66,37 @@ Player::Player(const Room& room) : impl_((init_jolt_once(), std::make_unique<Imp
     s.broad_layers.MapObjectToBroadPhaseLayer(kLayerMoving, JPH::BroadPhaseLayer(1));
     s.object_vs_broad =
         std::make_unique<JPH::ObjectVsBroadPhaseLayerFilterTable>(s.broad_layers, 2, s.layer_pairs, 2);
-    s.physics.Init(16, 0, 64, 64, s.broad_layers, *s.object_vs_broad, s.layer_pairs);
+    s.physics.Init(1024, 0, 1024, 1024, s.broad_layers, *s.object_vs_broad, s.layer_pairs);
 
-    // A sala inteira vira um corpo estatico so: um composto de caixas.
-    JPH::StaticCompoundShapeSettings compound;
-    for (const Box& b : room.boxes) {
-        if (!b.collide) continue;
-        const glm::vec3 half = (b.max - b.min) * 0.5f;
-        const float radius = std::min(0.02f, std::min({half.x, half.y, half.z}) * 0.5f);
-        compound.AddShape(to_jolt((b.min + b.max) * 0.5f), JPH::Quat::sIdentity(),
-                          new JPH::BoxShapeSettings(to_jolt(half), radius));
+    // Um corpo estatico por pedaco do mapa: um composto com uma forma por brush,
+    // caixa quando o brush e caixa alinhada, casco convexo nos outros casos.
+    for (int chunk = 0; chunk < room.chunk_count; ++chunk) {
+        JPH::StaticCompoundShapeSettings compound;
+        int shapes = 0;
+        for (const Solid& b : room.solids) {
+            if (!b.collide || b.chunk != chunk) continue;
+            const glm::vec3 half = (b.bounds.max - b.bounds.min) * 0.5f;
+            const float radius = std::min(0.02f, std::min({half.x, half.y, half.z}) * 0.5f);
+            if (b.is_box) {
+                compound.AddShape(to_jolt((b.bounds.min + b.bounds.max) * 0.5f), JPH::Quat::sIdentity(),
+                                  new JPH::BoxShapeSettings(to_jolt(half), radius));
+            } else {
+                JPH::Array<JPH::Vec3> points;
+                for (const glm::vec3& v : map::vertices(b.brush)) points.push_back(to_jolt(v));
+                compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(),
+                                  new JPH::ConvexHullShapeSettings(points, radius));
+            }
+            ++shapes;
+        }
+        if (shapes == 0) continue;
+        compound.SetEmbedded();  // vive na pilha: o Jolt nao deve tentar apaga-lo
+        const auto result = compound.Create();
+        if (result.HasError()) continue;  // brush degenerado: fica sem colisao
+        JPH::BodyCreationSettings body(result.Get(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                       JPH::EMotionType::Static, kLayerStatic);
+        s.physics.GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
+        ++s.static_bodies;
     }
-    compound.SetEmbedded();  // vive na pilha: o Jolt nao deve tentar apaga-lo
-    const JPH::ShapeRefC room_shape = compound.Create().Get();
-    JPH::BodyCreationSettings body(room_shape, JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
-                                   JPH::EMotionType::Static, kLayerStatic);
-    s.physics.GetBodyInterface().CreateAndAddBody(body, JPH::EActivation::DontActivate);
     s.physics.OptimizeBroadPhase();
 
     // Capsula de 1,7 m com os pes na origem do personagem.
@@ -103,6 +120,17 @@ Player::Player(const Room& room) : impl_((init_jolt_once(), std::make_unique<Imp
 }
 
 Player::~Player() = default;
+
+int Player::static_body_count() const { return impl_->static_bodies; }
+
+void Player::respawn() {
+    SpawnPoint sp;
+    sp.feet = room_.start.feet;
+    sp.surface = room_.start.surface;
+    sp.yaw = room_.start.yaw;
+    sp.frame = glm::normalize(glm::quat_cast(surface_basis(room_.start.surface)));
+    respawn(sp);
+}
 
 void Player::sync_character() {
     Impl& s = *impl_;
@@ -129,6 +157,7 @@ void Player::respawn(const SpawnPoint& at) {
     landing_.reset();
     crossing_.reset();
     crossed_stair_ = -1;
+    crossed_volume_ = -1;
     sync_character();
     impl_->character->RefreshContacts(impl_->physics.GetDefaultBroadPhaseLayerFilter(kLayerMoving),
                                       impl_->physics.GetDefaultLayerFilter(kLayerMoving), {}, {}, impl_->temp);
@@ -136,7 +165,8 @@ void Player::respawn(const SpawnPoint& at) {
 
 void Player::respawn_safe() {
     ++respawns_;
-    respawn(safe_.value_or(SpawnPoint{}));
+    if (safe_) respawn(*safe_);
+    else respawn();
 }
 
 float Player::horizontal_speed() const {
@@ -340,7 +370,9 @@ std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
         safe_timer_ = 0.0f;
         safe_ = SpawnPoint{feet_, surface_, yaw, frame_};
     }
-    if (glm::length(feet_ - glm::vec3(0, 12, 0)) > 150.0f) {
+    const glm::vec3 middle = (room_.bounds.min + room_.bounds.max) * 0.5f;
+    const float reach = glm::length(room_.bounds.max - room_.bounds.min) * 0.5f + 120.0f;
+    if (glm::length(feet_ - middle) > reach) {
         respawn_safe();
         return std::nullopt;
     }
@@ -367,6 +399,19 @@ std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
         }
     }
     if (on_stair < 0) crossed_stair_ = -1;
+
+    // Volumes de gravidade: dentro de um, o "cima" e o dele.
+    const int vol = volume_at(room_, center());
+    if (vol >= 0 && room_.volumes[static_cast<std::size_t>(vol)].up != surface_) {
+        const SurfaceId to = room_.volumes[static_cast<std::size_t>(vol)].up;
+        if (stair_mode == StairMode::Instant) return switch_gravity(to);
+        if (stair_mode == StairMode::Report && crossed_volume_ != vol) {
+            crossed_volume_ = vol;
+            crossing_ = to;
+        }
+    } else if (vol < 0) {
+        crossed_volume_ = -1;
+    }
     return std::nullopt;
 }
 

@@ -36,6 +36,9 @@ add_library(relatividade_core STATIC
     src/audio.cpp
     src/script.cpp
     src/ui.cpp
+    src/map/brush.cpp
+    src/map/map.cpp
+    src/map/map_file.cpp
     src/game/world.cpp
     src/game/player.cpp
     src/game/tour.cpp
@@ -103,6 +106,17 @@ if(EMSCRIPTEN)
     set_property(TARGET relatividade APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)
 endif()
 
+# Gerador de mapas: grava os mapas montados em C++ (build_room_map) como .map.
+# `cmake --build build --target mapas` atualiza assets/maps/ no codigo-fonte.
+if(NOT EMSCRIPTEN)
+    add_executable(relatividade_mapas tools/gerar_mapas.cpp)
+    target_link_libraries(relatividade_mapas PRIVATE relatividade_core)
+    add_custom_target(mapas
+        COMMAND relatividade_mapas ${CMAKE_CURRENT_SOURCE_DIR}/assets/maps
+        DEPENDS relatividade_mapas
+        COMMENT "Gravando assets/maps a partir dos geradores")
+endif()
+
 # Copia assets (modelos, UI, fontes) para perto do executavel a cada build,
 # assim mudar um .rml ou .rcss nao exige recompilar nada.
 add_custom_target(relatividade_assets ALL
@@ -116,7 +130,7 @@ add_dependencies(relatividade relatividade_assets)
 # ---------------------------------------------------------------------------
 if(RELATIVIDADE_TESTS)
     enable_testing()
-    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp tests/test_player.cpp tests/test_view.cpp tests/test_fall.cpp)
+    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp tests/test_player.cpp tests/test_view.cpp tests/test_fall.cpp tests/test_map.cpp)
     target_link_libraries(relatividade_tests PRIVATE relatividade_core doctest::doctest)
     target_compile_definitions(relatividade_tests PRIVATE
         RELATIVIDADE_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")

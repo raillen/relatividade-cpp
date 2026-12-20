@@ -1,8 +1,8 @@
 // O personagem: um CharacterVirtual do Jolt com o "cima" trocavel.
 //
 // A gravidade sempre aponta para uma das quatro superficies da sala. Quando o
-// personagem passa da metade de uma escada, a gravidade troca para a outra
-// superficie: o centro do corpo fica no mesmo lugar, o corpo gira 90 graus e
+// personagem passa da metade de uma escada (gravidade_escada do mapa) ou entra num
+// gravidade_volume, a gravidade troca para a outra superficie: o centro do corpo fica no mesmo lugar, o corpo gira 90 graus e
 // os pes passam a apontar para a nova superficie (switch_gravity).
 //
 // O passo da fisica e fixo (120 por segundo, como no prototipo); o laco do jogo
@@ -78,7 +78,9 @@ public:
     Player(const Player&) = delete;
     Player& operator=(const Player&) = delete;
 
-    void respawn(const SpawnPoint& at = SpawnPoint{});
+    // Volta ao info_inicio do mapa.
+    void respawn();
+    void respawn(const SpawnPoint& at);
     // Volta ao ultimo lugar seguro (chao firme ha pelo menos 1 s).
     void respawn_safe();
 
@@ -90,6 +92,9 @@ public:
 
     // Troca do modo Queda: o corpo gira na hora e a gravidade muda aos poucos.
     GravitySwitch fall_switch(SurfaceId to, const FallSettings& settings);
+
+    // Quantos corpos estaticos (pedacos do mapa) a fisica tem.
+    int static_body_count() const;
 
     // Escada sob os pes: a superficie do outro lado, se o personagem estiver na
     // parte do meio dela (de 20% a 80% do caminho). Serve para a troca por tecla.
@@ -147,6 +152,7 @@ private:
     bool awaiting_landing_ = false;
     std::optional<float> landing_;
     int crossed_stair_ = -1;  // escada ja avisada (StairMode::Report)
+    int crossed_volume_ = -1; // volume de gravidade ja avisado (StairMode::Report)
     std::optional<SurfaceId> crossing_;
 };
 
