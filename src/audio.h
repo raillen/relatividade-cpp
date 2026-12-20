@@ -38,6 +38,12 @@ public:
     // Serve de exemplo ate o jogo ter arquivos de som de verdade.
     bool add_chime_emitter(const glm::vec3& position, float frequency_hz, float period_seconds, float volume);
 
+    // Sons do modo Queda, sem posicao no mundo (tocam "dentro da cabeca"):
+    // aviso de troca, um tom que sobe e termina exatamente depois de `seconds` segundos,
+    // e o baque do pouso, mais forte quanto maior a velocidade do impacto (m/s).
+    void play_switch_cue(float seconds);
+    void play_landing(float impact_speed);
+
     // Atualiza o ouvinte. `forward` e `up` nao precisam estar normalizados.
     void set_listener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
 

@@ -9,6 +9,7 @@
     <div id="mira" data-if="center_dot"/>
     <img id="nariz" src="nariz.png" data-if="nose &amp;&amp; person == 1"/>
     <div id="preto" data-style-opacity="fade"/>
+    <div id="aviso" data-style-opacity="cue" data-style-border-color="cue_color"/>
 
     <div id="hud">
         <div class="pilula"><span class="bolinha" data-style-background-color="gravity_color"/>Gravidade: {{gravity}}<span data-if="tour"> · passeio automático</span></div>
@@ -16,6 +17,7 @@
         <div class="pilula">{{fps}} fps</div>
     </div>
     <p id="script" data-if="message != ''">{{message}}</p>
+    <p id="troca" data-if="switch_hint">G troca a gravidade</p>
 
     <div id="nota" data-if="rating_open">
         <div>Quanto esse giro te deixou tonto? <span class="leve">(1 nada · 5 muito)</span></div>
@@ -62,17 +64,49 @@
                 <button data-class-on="mode == 0" data-event-click="set_mode(0)">Giro</button>
                 <button data-class-on="mode == 1" data-event-click="set_mode(1)">Contínuo</button>
                 <button data-class-on="mode == 2" data-event-click="set_mode(2)">Corte</button>
+                <button data-class-on="mode == 3" data-event-click="set_mode(3)">Queda</button>
             </div>
             <p class="nota-modo" data-if="mode == 0">A câmera gira até o novo "baixo" no tempo escolhido, no meio da escada.</p>
             <p class="nota-modo" data-if="mode == 1">A câmera vai inclinando aos poucos enquanto você sobe a escada; não há um momento de giro.</p>
             <p class="nota-modo" data-if="mode == 2">A tela escurece por um instante e volta já no novo "baixo", como um corte de cena.</p>
-            <div class="rotulo">Duração do giro <span class="valor">{{duration | format(2)}} s</span></div>
-            <input type="range" min="0" max="2" step="0.05" data-value="duration"/>
-            <div class="rotulo">Curva do giro</div>
+            <p class="nota-modo" data-if="mode == 3">Como no Prey de 2006: a gravidade muda aos poucos, você cai até a nova superfície e a câmera gira durante a queda.</p>
+            <div class="rotulo">Troca da gravidade</div>
             <div class="seg">
-                <button data-class-on="ease == 0" data-event-click="set_ease(0)">Acelera e freia</button>
-                <button data-class-on="ease == 1" data-event-click="set_ease(1)">Freia no fim</button>
-                <button data-class-on="ease == 2" data-event-click="set_ease(2)">Constante</button>
+                <button data-class-on="trigger == 0" data-event-click="set_trigger(0)">Sozinha na escada</button>
+                <button data-class-on="trigger == 1" data-event-click="set_trigger(1)">Só pela tecla G</button>
+            </div>
+            <div data-if="mode != 3">
+                <div class="rotulo">Duração do giro <span class="valor">{{duration | format(2)}} s</span></div>
+                <input type="range" min="0" max="2" step="0.05" data-value="duration"/>
+                <div class="rotulo">Curva do giro</div>
+                <div class="seg">
+                    <button data-class-on="ease == 0" data-event-click="set_ease(0)">Acelera e freia</button>
+                    <button data-class-on="ease == 1" data-event-click="set_ease(1)">Freia no fim</button>
+                    <button data-class-on="ease == 2" data-event-click="set_ease(2)">Constante</button>
+                </div>
+            </div>
+            <div data-if="mode == 3">
+                <div class="rotulo">Gravidade muda em <span class="valor">{{fall_gravity | format(2)}} s</span></div>
+                <input type="range" min="0" max="1.5" step="0.05" data-value="fall_gravity"/>
+                <div class="rotulo">Câmera espera <span class="valor">{{fall_delay | format(2)}} s</span></div>
+                <input type="range" min="0" max="0.3" step="0.01" data-value="fall_delay"/>
+                <div class="rotulo">Câmera gira em <span class="valor">{{fall_duration | format(2)}} s</span></div>
+                <input type="range" min="0.2" max="1.2" step="0.01" data-value="fall_duration"/>
+                <div class="rotulo">Aviso antes da troca <span class="valor">{{fall_cue | format(2)}} s</span></div>
+                <input type="range" min="0" max="0.6" step="0.05" data-value="fall_cue"/>
+                <div class="rotulo">Curva da câmera</div>
+                <div class="seg">
+                    <button data-class-on="fall_ease == 3" data-event-click="set_fall_ease(3)">Prey</button>
+                    <button data-class-on="fall_ease == 0" data-event-click="set_fall_ease(0)">Acelera e freia</button>
+                    <button data-class-on="fall_ease == 1" data-event-click="set_fall_ease(1)">Começa rápido</button>
+                </div>
+                <div class="rotulo">Pivô do giro</div>
+                <div class="seg">
+                    <button data-class-on="fall_pivot_eye" data-event-click="set_pivot_eye(1)">Olho</button>
+                    <button data-class-on="!fall_pivot_eye" data-event-click="set_pivot_eye(0)">Centro do corpo</button>
+                </div>
+                <label class="marca"><input type="checkbox" data-checked="fall_keep_look"/> Continuar olhando para o mesmo ponto</label>
+                <label class="marca"><input type="checkbox" data-checked="fall_zero_velocity"/> Começar sem peso (zera gravidade e velocidade)</label>
             </div>
             <div class="rotulo">Suavização do horizonte <span class="valor">{{horizon | format(2)}} s</span></div>
             <input type="range" min="0" max="0.6" step="0.02" data-value="horizon"/>
@@ -86,6 +120,7 @@
                 <button data-event-click="preset(3)">Corte</button>
                 <button data-event-click="preset(4)">Sem ajuda</button>
                 <button data-event-click="preset(5)">Padrão</button>
+                <button data-event-click="preset(6)">Queda (Prey)</button>
             </div>
         </div>
 
@@ -109,6 +144,7 @@
             <p><b>Clique</b> na cena para olhar com o mouse · <b>Esc</b> solta o mouse</p>
             <p><b>WASD</b> andar · <b>Shift</b> correr · <b>Espaço</b> pular</p>
             <p><b>V</b> troca a câmera · <b>P</b> passeio automático · <b>R</b> volta ao início</p>
+            <p><b>G</b> troca a gravidade: no meio de uma escada, para o outro lado; fora dela, para a superfície que você está olhando</p>
             <p><b>H</b> painel · <b>1</b> a <b>5</b> respondem a pergunta de tontura</p>
             <div class="linha-botoes">
                 <button data-event-click="toggle_tour"><span data-if="!tour">Assistir ao passeio</span><span data-if="tour">Parar o passeio</span></button>
@@ -118,6 +154,6 @@
         </div>
     </div>
 
-    <p id="dica" data-if="!captured">Clique na cena para olhar com o mouse · WASD anda · V troca a câmera · P passeio</p>
+    <p id="dica" data-if="!captured">Clique na cena para olhar com o mouse · WASD anda · G troca a gravidade · V troca a câmera · P passeio</p>
 </body>
 </rml>

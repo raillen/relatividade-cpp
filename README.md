@@ -6,8 +6,9 @@ Hoje o jogo é a sala do protótipo web "Relatividade", agora em C++: chão, par
 oeste, parede norte e teto servem de chão. Quatro escadas de 45 graus ligam as
 superfícies e, no meio de cada uma, a gravidade troca. O personagem é um
 `CharacterVirtual` do **Jolt** com o "cima" trocável. A câmera pode ser de
-**primeira ou terceira pessoa** e gira de três jeitos (**Giro**, **Contínuo** e
-**Corte**). Depois de cada giro o jogo pergunta quanto ele deixou tonto, e o painel
+**primeira ou terceira pessoa** e gira de quatro jeitos (**Giro**, **Contínuo**,
+**Corte** e **Queda**). A troca pode ser automática no meio da escada ou pela
+tecla **G**. Depois de cada giro o jogo pergunta quanto ele deixou tonto, e o painel
 mostra as médias. O desenho usa **SDL_GPU** (ou **OpenGL 3.3**, se o SDL_GPU não
 abrir), a interface é **RmlUi**, o som é **espacial** e um script **Luau** responde
 a cada troca de gravidade. Também roda no **navegador** (WebGL2, ver abaixo).
@@ -19,6 +20,8 @@ a cada troca de gravidade. Também roda no **navegador** (WebGL2, ver abaixo).
 ![Modo Contínuo, no teto](docs/imagens/continuo.png)
 
 ![Parede norte, na reserva OpenGL](docs/imagens/norte-opengl.png)
+
+![Modo Queda: a borda na cor da parede oeste avisa a troca que vem aí](docs/imagens/queda.png)
 
 As escolhas da stack, com as alternativas comparadas, estão no documento
 "Stack C++ com SDL3 e RmlUi para o metroidvania Relatividade".
@@ -116,6 +119,7 @@ Até lá, `--renderer auto` deve cair para o OpenGL (o macOS vai até o 4.1).
 | W A S D ou setas | anda |
 | Shift | corre |
 | Espaço | pula |
+| G | troca a gravidade: no meio de uma escada, para o outro lado; fora dela, para a superfície que você está olhando |
 | V | troca entre primeira e terceira pessoa |
 | P | liga e desliga o passeio automático (sobe as quatro escadas sozinho) |
 | R | volta ao início |
@@ -128,11 +132,35 @@ O painel tem as mesmas abas do protótipo web:
 - **Câmera:** primeira ou terceira pessoa, campo de visão, distância da câmera na
   terceira pessoa, sensibilidade e eixo do mouse, balanço da cabeça, ponto
   central, nariz virtual e cor por gravidade.
-- **Giro:** o modo (Giro, Contínuo ou Corte), duração e curva do giro,
-  suavização do horizonte, vinheta e seis combinações prontas.
+- **Giro:** o modo (Giro, Contínuo, Corte ou Queda), se a troca é sozinha na
+  escada ou só pela tecla G, duração e curva do giro (ou os ajustes do modo
+  Queda), suavização do horizonte, vinheta e sete combinações prontas.
 - **Notas:** média das notas de tontura por câmera e por câmera + modo, e o botão
   "Copiar notas" (uma nota por linha, para colar na conversa).
 - **Controles:** as teclas, o passeio automático e o driver gráfico em uso.
+
+### Modo Queda (Prey, 2006)
+
+Em vez de girar a câmera no meio da escada, a troca vira uma queda de verdade,
+como no capítulo "Center of Gravity" do Prey de 2006:
+
+1. **Aviso** (`fall_cue`, 0,4 s): um som que sobe e uma borda na cor da nova gravidade.
+2. **Sem peso** (`fall_zero_velocity`): a gravidade parte de zero e a velocidade na
+   direção da gravidade velha é zerada (o `zeroGravOnChange` do Prey).
+3. **A gravidade muda aos poucos** (`fall_gravity`, 1 s): vai em linha reta até o
+   vetor novo (o `interpTime` do Prey). Você flutua um instante e cai.
+4. **O corpo gira na hora**; com o **pivô no olho** (`fall_pivot_eye`) ele é posto em
+   volta do olho, que não sai do lugar.
+5. **A câmera gira separada**, depois de um atraso (`fall_delay`, 0,1 s), em
+   `fall_duration` (0,77 s), com a curva do Prey (sin de 0 a 60 a 90 graus).
+   Com **guardar o olhar** (`fall_keep_look`) ela só gira em volta da direção do
+   olhar: você continua olhando para o mesmo ponto.
+6. **Pouso**: um baque e a câmera desce 3 a 5 cm e volta. A nota de tontura só é
+   pedida depois do pouso.
+
+A combinação pronta **Queda (Prey)** liga tudo isso com os valores iniciais do
+estudo, troca pela tecla G e FOV 60. As notas do modo Queda guardam todos esses
+ajustes e se a troca foi pela tecla ou automática.
 
 Ajustes e notas ficam na pasta de dados do jogo (`SDL_GetPrefPath`, no Linux
 `~/.local/share/Raillen/Relatividade/`): `ajustes.txt` e `notas-tontura.tsv`.
@@ -142,7 +170,9 @@ Opções de linha de comando:
 ```sh
 ./build/relatividade --renderer opengl                    # força a reserva OpenGL (auto | gpu | opengl)
 ./build/relatividade --no-audio                           # sem som
-./build/relatividade --camera 3 --mode continuo           # 3ª pessoa, modo Contínuo (giro | continuo | corte)
+./build/relatividade --camera 3 --mode continuo           # 3ª pessoa, modo Contínuo (giro | continuo | corte | queda)
+./build/relatividade --mode queda --trigger tecla         # modo Queda, troca só pela tecla G (escada | tecla)
+./build/relatividade --tab giro                           # abre o painel na aba Giro (camera | giro | notas | controles)
 ./build/relatividade --tour                               # começa no passeio automático
 ./build/relatividade --tour --dt 0.0166 --frames 700 --screenshot print.png
                                                           # passo fixo: o mesmo print sempre
@@ -191,11 +221,18 @@ ctest --preset dev
   primeira pessoa, câmera atrás da cabeça na terceira, os modos Giro (gira no tempo
   certo e pede a nota uma vez), Corte (escurece, troca de uma vez, clareia) e
   Contínuo (no meio da escada o "cima" fica na diagonal), ajustes que viram texto e
-  voltam, e as médias das notas.
+  voltam, e as médias das notas. Modo Queda: curva do Prey, gravidade interpolada
+  (com e sem começar sem peso), olho parado na troca, olhar guardado, queda até a
+  parede oeste e até o teto com pouso, câmera sem pulo na troca (1ª e 3ª pessoa),
+  atraso e nota só depois do pouso, tecla G (superfície olhada e escada), aviso
+  antes da troca, escada só pela tecla, passeio automático completo no modo Queda,
+  notas e ajustes com os parâmetros novos (e arquivos de notas antigos abrindo).
+  Som: aviso e baque do pouso.
 - `fumaca_sdl_gpu` e `fumaca_opengl`: abrem o jogo em cada backend, desenham 30
   quadros e salvam `build/fumaca-gpu.png` e `build/fumaca-opengl.png`.
 - `fumaca_passeio`: 700 quadros do passeio automático com passo fixo, em terceira
   pessoa, e salva `build/fumaca-passeio.png`.
+- `fumaca_queda`: o mesmo passeio no modo Queda, salva `build/fumaca-queda.png`.
   Precisam de vídeo. Sem placa de vídeo (CI), use Mesa lavapipe + Xvfb:
 
 ```sh

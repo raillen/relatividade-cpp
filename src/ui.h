@@ -53,6 +53,9 @@ struct HudState {
     // Camadas por cima da cena.
     float vignette = 0.0f;
     float fade = 0.0f;
+    float cue = 0.0f;                  // aviso de troca do modo Queda (borda na cor da nova gravidade)
+    std::string cue_color = "#c4623f";
+    bool switch_hint = false;          // "G troca a gravidade" no meio da escada (troca pela tecla)
 
     // Pergunta de tontura.
     bool rating_open = false;

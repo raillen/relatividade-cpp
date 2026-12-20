@@ -41,6 +41,7 @@ add_library(relatividade_core STATIC
     src/game/tour.cpp
     src/game/view.cpp
     src/game/ratings.cpp
+    src/game/director.cpp
     src/render/common.cpp
     src/render/gl_backend.cpp
     # Backends oficiais do RmlUi (vem do pacote do RmlUi):
@@ -115,7 +116,7 @@ add_dependencies(relatividade relatividade_assets)
 # ---------------------------------------------------------------------------
 if(RELATIVIDADE_TESTS)
     enable_testing()
-    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp tests/test_player.cpp tests/test_view.cpp)
+    add_executable(relatividade_tests tests/test_main.cpp tests/test_model.cpp tests/test_audio.cpp tests/test_script.cpp tests/test_player.cpp tests/test_view.cpp tests/test_fall.cpp)
     target_link_libraries(relatividade_tests PRIVATE relatividade_core doctest::doctest)
     target_compile_definitions(relatividade_tests PRIVATE
         RELATIVIDADE_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
@@ -131,5 +132,9 @@ if(RELATIVIDADE_TESTS)
     add_test(NAME fumaca_passeio
         COMMAND relatividade --renderer auto --no-audio --tour --camera 3 --dt 0.0166 --frames 700
                 --screenshot ${CMAKE_BINARY_DIR}/fumaca-passeio.png)
-    set_tests_properties(fumaca_sdl_gpu fumaca_opengl fumaca_passeio PROPERTIES LABELS "gpu")
+    # O mesmo passeio no modo Queda: a escada avisa, a gravidade muda aos poucos e o corpo cai.
+    add_test(NAME fumaca_queda
+        COMMAND relatividade --renderer auto --no-audio --tour --camera 3 --mode queda --dt 0.0166 --frames 700
+                --screenshot ${CMAKE_BINARY_DIR}/fumaca-queda.png)
+    set_tests_properties(fumaca_sdl_gpu fumaca_opengl fumaca_passeio fumaca_queda PROPERTIES LABELS "gpu")
 endif()

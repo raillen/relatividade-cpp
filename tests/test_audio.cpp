@@ -55,3 +55,26 @@ TEST_CASE("audio sem dispositivo informa o estado") {
     CHECK(audio.active());
     CHECK(audio.backend_name() == "sem dispositivo");
 }
+
+TEST_CASE("modo Queda: aviso de troca e baque do pouso fazem som; sem impacto, silencio") {
+    rel::Audio audio;
+    REQUIRE(audio.init({true, 48000}));
+    std::vector<float> block(4800 * 2);
+    const auto energy = [&] {
+        audio.read_frames(block.data(), 4800);
+        double e = 0.0;
+        for (float v : block) e += static_cast<double>(v) * v;
+        return e;
+    };
+    CHECK(energy() < 1e-9);
+    audio.play_landing(0.2f);  // pouso quase parado: nao toca
+    CHECK(energy() < 1e-9);
+    audio.play_switch_cue(0.4f);
+    CHECK(energy() > 1.0);
+    audio.read_frames(block.data(), 4800);
+    audio.read_frames(block.data(), 4800);
+    audio.read_frames(block.data(), 4800);  // 0,4 s depois o aviso acabou
+    CHECK(energy() < 1e-6);
+    audio.play_landing(9.0f);
+    CHECK(energy() > 1.0);
+}

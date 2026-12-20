@@ -18,6 +18,8 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <algorithm>
+#include <cmath>
 #include <mutex>
 
 namespace rel::game {
@@ -122,6 +124,11 @@ void Player::respawn(const SpawnPoint& at) {
     velocity_ = glm::vec3(0.0f);
     grounded_ = false;
     safe_timer_ = 0.0f;
+    gravity_t_ = 1.0f;
+    awaiting_landing_ = false;
+    landing_.reset();
+    crossing_.reset();
+    crossed_stair_ = -1;
     sync_character();
     impl_->character->RefreshContacts(impl_->physics.GetDefaultBroadPhaseLayerFilter(kLayerMoving),
                                       impl_->physics.GetDefaultLayerFilter(kLayerMoving), {}, {}, impl_->temp);
@@ -137,19 +144,10 @@ float Player::horizontal_speed() const {
     return glm::length(velocity_ - u * glm::dot(velocity_, u));
 }
 
-GravitySwitch Player::switch_gravity(SurfaceId to) {
-    const SurfaceId from = surface_;
-    const glm::vec3 old_up = up(), new_up = surface(to).up;
-    const glm::vec3 c0 = center();
-    const glm::quat r = rotation_between(old_up, new_up);
-    frame_ = glm::normalize(r * frame_);
-    velocity_ = r * velocity_;
-    surface_ = to;
-    // O centro do corpo fica parado; os pes passam para o lado da nova superficie.
-    feet_ = c0 - new_up * kCenterHeight;
-    // Se a caixa do corpo ficou dentro de um degrau, empurra para "cima" aos poucos.
+// Se a caixa do corpo ficou dentro de um degrau ou parede, empurra para "cima" aos poucos.
+void Player::push_out_of_walls() {
+    const Surface& g = surface(surface_);
     const auto body_box = [&](glm::vec3& mn, glm::vec3& mx) {
-        const Surface& g = surface(surface_);
         for (int k = 0; k < 3; ++k) {
             if (k == g.axis) {
                 const float a = feet_[k], b = feet_[k] + g.sign * kPlayerHeight;
@@ -165,12 +163,128 @@ GravitySwitch Player::switch_gravity(SurfaceId to) {
         glm::vec3 mn, mx;
         body_box(mn, mx);
         if (!overlaps_any(room_, mn, mx)) break;
-        feet_ += new_up * 0.05f;
+        feet_ += g.up * 0.05f;
     }
+}
+
+namespace {
+
+// Yaw e pitch que fazem o referencial `frame` olhar para `forward` (direcao no mundo).
+// Se o olhar ficar quase reto para cima ou para baixo, o yaw sai do "cima" antigo da camera.
+void look_angles(const glm::quat& frame, const glm::vec3& forward, const glm::vec3& camera_up, float& yaw,
+                 float& pitch) {
+    const glm::quat inv = glm::inverse(frame);
+    const glm::vec3 f = inv * glm::normalize(forward);
+    pitch = std::asin(glm::clamp(f.y, -1.0f, 1.0f));
+    const float flat = std::sqrt(f.x * f.x + f.z * f.z);
+    if (flat > 0.05f) {
+        yaw = std::atan2(-f.x, -f.z);
+    } else {
+        // Olhando ao longo do "cima": o "cima" da camera diz para onde e a frente.
+        const glm::vec3 u = inv * camera_up;
+        yaw = f.y < 0.0f ? std::atan2(u.x, u.z) : std::atan2(-u.x, -u.z);
+    }
+    pitch = glm::clamp(pitch, -1.45f, 1.45f);
+}
+
+}  // namespace
+
+GravitySwitch Player::switch_gravity(SurfaceId to) {
+    GravitySwitch sw;
+    sw.from = surface_;
+    sw.to = to;
+    sw.center_before = center();
+    sw.eye_before = eye();
+    sw.frame_before = frame_;
+    sw.yaw_before = sw.yaw_after = yaw;
+    sw.pitch_before = sw.pitch_after = pitch;
+    const glm::vec3 old_up = up(), new_up = surface(to).up;
+    const glm::quat r = rotation_between(old_up, new_up);
+    frame_ = glm::normalize(r * frame_);
+    velocity_ = r * velocity_;
+    surface_ = to;
+    // O centro do corpo fica parado; os pes passam para o lado da nova superficie.
+    feet_ = sw.center_before - new_up * kCenterHeight;
+    push_out_of_walls();
     velocity_ -= new_up * glm::dot(velocity_, new_up);
     grounded_ = false;
+    gravity_t_ = 1.0f;
+    awaiting_landing_ = false;
     sync_character();
-    return {from, to, c0, center()};
+    sw.center_after = center();
+    sw.eye_after = eye();
+    sw.frame_after = frame_;
+    return sw;
+}
+
+GravitySwitch Player::fall_switch(SurfaceId to, const FallSettings& fs) {
+    GravitySwitch sw;
+    sw.fall = true;
+    sw.from = surface_;
+    sw.to = to;
+    sw.center_before = center();
+    sw.eye_before = eye();
+    sw.frame_before = frame_;
+    sw.yaw_before = yaw;
+    sw.pitch_before = pitch;
+    const glm::vec3 old_up = up(), new_up = surface(to).up;
+    // Para onde a camera olha agora (e o "cima" dela), antes de girar o corpo.
+    const glm::quat look = frame_ * glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(pitch, glm::vec3(1, 0, 0));
+    const glm::vec3 forward = look * glm::vec3(0, 0, -1);
+    const glm::vec3 camera_up = look * glm::vec3(0, 1, 0);
+
+    // A gravidade parte do vetor de agora (que pode estar no meio de outra troca),
+    // ou de zero, se a troca comeca sem peso.
+    gravity_from_ = fs.zero_velocity ? glm::vec3(0.0f) : gravity();
+    gravity_time_ = fs.gravity_time;
+    gravity_t_ = fs.gravity_time > 0.0f ? 0.0f : 1.0f;
+
+    // O corpo gira na hora, como no Prey. A velocidade fica no mundo (e fisica).
+    frame_ = glm::normalize(rotation_between(old_up, new_up) * frame_);
+    if (fs.zero_velocity) velocity_ -= old_up * glm::dot(velocity_, old_up);
+    surface_ = to;
+    feet_ = fs.pivot_eye ? sw.eye_before - new_up * kEyeHeight : sw.center_before - new_up * kCenterHeight;
+    push_out_of_walls();
+    if (fs.keep_look) look_angles(frame_, forward, camera_up, yaw, pitch);
+    grounded_ = false;
+    awaiting_landing_ = true;
+    landing_.reset();
+    sync_character();
+
+    sw.center_after = center();
+    sw.eye_after = eye();
+    sw.frame_after = frame_;
+    sw.yaw_after = yaw;
+    sw.pitch_after = pitch;
+    return sw;
+}
+
+glm::vec3 Player::gravity() const {
+    const glm::vec3 target = -up() * kGravity;
+    if (gravity_t_ >= 1.0f) return target;
+    return glm::mix(gravity_from_, target, gravity_t_);
+}
+
+std::optional<SurfaceId> Player::stair_other_side() const {
+    for (const Stair& st : room_.stairs) {
+        if (surface_ != st.p && surface_ != st.q) continue;
+        const float t = stair_progress(st, feet_);
+        if (t < 0.2f || t > 0.8f) continue;
+        return surface_ == st.p ? st.q : st.p;
+    }
+    return std::nullopt;
+}
+
+std::optional<SurfaceId> Player::take_stair_crossing() {
+    auto c = crossing_;
+    crossing_.reset();
+    return c;
+}
+
+std::optional<float> Player::take_landing() {
+    auto l = landing_;
+    landing_.reset();
+    return l;
 }
 
 std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
@@ -190,19 +304,24 @@ std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
     if (dl > max_change) dv *= max_change / dl;
     vh += dv;
 
+    // Gravidade: fora do modo Queda e -u * kGravity; numa troca do modo Queda,
+    // vai do vetor velho ao novo em linha reta.
+    if (gravity_t_ < 1.0f) gravity_t_ = std::min(1.0f, gravity_t_ + dt / std::max(gravity_time_, 1e-4f));
+    const glm::vec3 g = gravity();
+
     // No chao, a velocidade vertical recomeca do zero a cada passo (nao acumula queda).
     if (grounded_ && vu < 0.0f) vu = 0.0f;
-    vu -= kGravity * dt;
+    velocity_ = vh + u * vu + g * dt;
     if (input.jump && !jump_latch_ && grounded_) {
-        vu = kJumpSpeed;
+        velocity_ += u * (kJumpSpeed - glm::dot(velocity_, u));
         jump_latch_ = true;
     }
     if (!input.jump) jump_latch_ = false;
-    velocity_ = vh + u * vu;
     if (glm::length(velocity_) > 30.0f) velocity_ = glm::normalize(velocity_) * 30.0f;
+    const float falling_speed = -glm::dot(velocity_, u);  // para o impacto do pouso
 
     s.character->SetLinearVelocity(to_jolt(velocity_));
-    s.character->ExtendedUpdate(dt, to_jolt(-u * kGravity), s.update_settings,
+    s.character->ExtendedUpdate(dt, to_jolt(g), s.update_settings,
                                 s.physics.GetDefaultBroadPhaseLayerFilter(kLayerMoving),
                                 s.physics.GetDefaultLayerFilter(kLayerMoving), {}, {}, s.temp);
     const JPH::RVec3 pos = s.character->GetPosition();
@@ -210,6 +329,10 @@ std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
     velocity_ = from_jolt(s.character->GetLinearVelocity());
     grounded_ = s.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
     if (grounded_ && glm::dot(velocity_, u) < 0.0f) velocity_ -= u * glm::dot(velocity_, u);
+    if (grounded_ && awaiting_landing_) {
+        awaiting_landing_ = false;
+        landing_ = std::max(0.0f, falling_speed);
+    }
 
     // Lugar seguro para voltar se cair para fora da sala.
     safe_timer_ += dt;
@@ -222,14 +345,28 @@ std::optional<GravitySwitch> Player::step(float dt, const PlayerInput& input) {
         return std::nullopt;
     }
 
-    // Zonas de troca de gravidade: passou da metade da escada, troca.
-    for (const Stair& st : room_.stairs) {
+    // Zonas de troca de gravidade: passou da metade da escada, troca (ou avisa).
+    int on_stair = -1;
+    for (std::size_t i = 0; i < room_.stairs.size(); ++i) {
+        const Stair& st = room_.stairs[i];
         if (surface_ != st.p && surface_ != st.q) continue;
         const float t = stair_progress(st, feet_);
         if (t < 0.0f) continue;
-        if (surface_ == st.p && t > 0.55f) return switch_gravity(st.q);
-        if (surface_ == st.q && t < 0.45f) return switch_gravity(st.p);
+        on_stair = static_cast<int>(i);
+        std::optional<SurfaceId> to;
+        if (surface_ == st.p && t > 0.55f) to = st.q;
+        if (surface_ == st.q && t < 0.45f) to = st.p;
+        if (!to) {
+            if (crossed_stair_ == on_stair) crossed_stair_ = -1;  // voltou para tras do meio
+            continue;
+        }
+        if (stair_mode == StairMode::Instant) return switch_gravity(*to);
+        if (stair_mode == StairMode::Report && crossed_stair_ != on_stair) {
+            crossed_stair_ = on_stair;
+            crossing_ = to;
+        }
     }
+    if (on_stair < 0) crossed_stair_ = -1;
     return std::nullopt;
 }
 
