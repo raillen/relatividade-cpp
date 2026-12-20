@@ -1,81 +1,197 @@
+/* O RmlUi nao tem folha de estilo padrao: div e p comecam como inline. */
+div, p { display: block; }
+
+/* Tudo que nao for botao ou painel deixa o clique passar para a cena. */
 body {
     font-family: LatoLatin;
     font-size: 15dp;
     color: #e9e4d8;
     width: 100%;
     height: 100%;
+    pointer-events: none;
+}
+
+#vinheta, #preto {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+#preto { background-color: #000000; }
+
+#mira {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 6dp;
+    height: 6dp;
+    margin-left: -3dp;
+    margin-top: -3dp;
+    background-color: #ffffffd0;
+    border: 1dp #00000080;
+    border-radius: 3dp;
+}
+
+#nariz {
+    position: absolute;
+    left: 50%;
+    bottom: -40dp;
+    width: 110dp;
+    height: 176dp;
+    margin-left: -55dp;
+    opacity: 0.85;
+}
+
+#hud {
+    position: absolute;
+    top: 14dp;
+    left: 14dp;
+}
+.pilula {
+    display: inline-block;
+    margin-right: 6dp;
+    padding: 5dp 10dp;
+    background-color: #12131bc8;
+    border-radius: 12dp;
+    font-size: 13dp;
+}
+.bolinha {
+    display: inline-block;
+    width: 9dp;
+    height: 9dp;
+    margin-right: 6dp;
+    border-radius: 5dp;
+}
+
+#script {
+    position: absolute;
+    top: 48dp;
+    left: 14dp;
+    padding: 3dp 10dp;
+    color: #f2d391;
+    background-color: #12131bc8;
+    border-radius: 10dp;
+    font-size: 13dp;
+}
+
+#nota {
+    position: absolute;
+    left: 50%;
+    bottom: 70dp;
+    width: 380dp;
+    margin-left: -190dp;
+    padding: 12dp 14dp;
+    background-color: #12131bee;
+    border: 1dp #c8a96e;
+    border-radius: 8dp;
+    text-align: center;
+    pointer-events: auto;
+}
+
+#alternar {
+    position: absolute;
+    top: 12dp;
+    right: 14dp;
+    width: 100dp;
 }
 
 #painel {
     position: absolute;
-    top: 20dp;
-    left: 20dp;
+    top: 52dp;
+    right: 14dp;
     width: 330dp;
-    padding: 16dp 18dp;
-    background-color: #12131bd9;
+    padding: 10dp 14dp 14dp 14dp;
+    background-color: #12131be6;
     border: 1dp #c8a96e;
     border-radius: 6dp;
+    pointer-events: auto;
+    font-size: 14dp;
 }
 
-h1 {
-    display: block;
-    font-size: 24dp;
-    font-weight: bold;
-    color: #f2d391;
+.abas, .seg, .grade, .linha-botoes {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 6dp 0;
 }
-
-.sub {
-    display: block;
-    font-size: 12dp;
-    color: #9a96a8;
-    margin-bottom: 12dp;
+.abas button, .seg button, .grade button, .linha-botoes button {
+    flex: 1;
+    margin: 2dp;
 }
-
-.linha {
-    display: block;
-    margin: 3dp 0;
-}
-
-.rotulo {
-    display: inline-block;
-    width: 90dp;
-    color: #9a96a8;
-}
-
-.valor {
-    font-weight: bold;
-}
+.grade button { flex: 0 0 30%; }
 
 button {
     display: block;
-    margin-top: 10dp;
-    padding: 8dp 10dp;
+    padding: 6dp 6dp;
     text-align: center;
     background-color: #2a2c3a;
-    border: 1dp #c8a96e;
+    border: 1dp #c8a96e80;
     border-radius: 4dp;
     cursor: pointer;
+    pointer-events: auto;
+    font-size: 13dp;
 }
+button:hover { background-color: #3b3e52; }
+button.on { background-color: #c8a96e; color: #12131b; }
+button:active { background-color: #e0c48a; color: #12131b; }
 
-button:hover {
+.secao p { display: block; margin: 4dp 0; }
+.rotulo { display: block; margin-top: 8dp; color: #b9b5c6; }
+.valor { color: #f2d391; font-weight: bold; }
+.leve { color: #9a96a8; font-size: 13dp; }
+.nota-modo { color: #b9b5c6; font-size: 13dp; }
+
+.marca { display: block; margin: 5dp 0; cursor: pointer; }
+
+input.range {
+    display: block;
+    width: 100%;
+    height: 18dp;
+    margin: 2dp 0;
+}
+input.range slidertrack {
+    margin-top: 7dp;
+    height: 4dp;
     background-color: #3b3e52;
+    border-radius: 2dp;
 }
-
-button:active {
+input.range sliderbar {
+    width: 12dp;
+    height: 18dp;
     background-color: #c8a96e;
-    color: #12131b;
+    border-radius: 3dp;
 }
+input.range sliderbar:hover { background-color: #e0c48a; }
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+
+input.checkbox {
+    display: inline-block;
+    width: 13dp;
+    height: 13dp;
+    margin-right: 6dp;
+    background-color: #2a2c3a;
+    border: 1dp #c8a96e;
+    border-radius: 2dp;
+    vertical-align: middle;
+}
+input.checkbox:checked { background-color: #c8a96e; }
+
+.tabela { display: block; margin: 6dp 0; }
+.linha-nota { display: block; margin: 3dp 0; }
+.cabecalho { color: #9a96a8; }
+.c1 { display: inline-block; width: 120dp; }
+.c2 { display: inline-block; width: 45dp; }
+.c3 { display: inline-block; width: 100dp; height: 8dp; background-color: #2a2c3a; }
+.c4 { display: inline-block; width: 30dp; text-align: right; }
+.barra { display: block; height: 8dp; background-color: #c8a96e; }
 
 #dica {
     position: absolute;
-    bottom: 16dp;
-    left: 20dp;
+    bottom: 14dp;
+    left: 16dp;
     font-size: 13dp;
-    color: #9a96a8;
-}
-
-.script {
-    display: block;
-    margin: 4dp 0 8dp 0;
-    color: #f2d391;
+    color: #4a4436;
+    background-color: #ffffffa0;
+    padding: 4dp 8dp;
+    border-radius: 4dp;
 }

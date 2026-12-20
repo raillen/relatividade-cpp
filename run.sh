@@ -10,7 +10,7 @@
 #   ./run.sh --test              compila e roda os testes (ctest) em vez do jogo
 #   ./run.sh --check             so confere as dependencias
 #   ./run.sh --clean             apaga a pasta de build antes de compilar
-#   ./run.sh -- --gravity 2      tudo depois de -- vai direto para o jogo
+#   ./run.sh -- --camera 3       tudo depois de -- vai direto para o jogo
 #
 # Este script NAO instala nada: se faltar algo, ele diz o que falta e o comando
 # para instalar.

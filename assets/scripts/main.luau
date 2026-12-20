@@ -6,8 +6,8 @@
 local mensagens: { [string]: string } = {
 	["Chão"] = "Os pés no chão, por enquanto.",
 	["Parede oeste"] = "A parede virou chão.",
+	["Parede norte"] = "A parede do fundo também serve de chão.",
 	["Teto"] = "Agora o teto é o chão.",
-	["Parede leste"] = "A outra parede também serve.",
 }
 
 function on_gravity_changed(nome: string, cima: vector): string

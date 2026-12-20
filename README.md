@@ -1,16 +1,24 @@
 # Relatividade (C++)
 
-Esqueleto do metroidvania inspirado em *Relatividade*, de M. C. Escher.
+Metroidvania inspirado em *Relatividade*, de M. C. Escher.
 
-Abre uma janela SDL3, desenha a casa-colmeia do PolyCraft com **SDL_GPU** (ou com
-**OpenGL 3.3**, se o SDL_GPU não abrir), mostra uma interface **RmlUi** por cima e
-toca um sino com **áudio espacial** ao lado da casa. A tecla **G** (ou o botão) gira
-a "gravidade" entre chão, parede oeste, teto e parede leste; o som gira junto e um
-script **Luau** responde a cada troca.
+Hoje o jogo é a sala do protótipo web "Relatividade", agora em C++: chão, parede
+oeste, parede norte e teto servem de chão. Quatro escadas de 45 graus ligam as
+superfícies e, no meio de cada uma, a gravidade troca. O personagem é um
+`CharacterVirtual` do **Jolt** com o "cima" trocável. A câmera pode ser de
+**primeira ou terceira pessoa** e gira de três jeitos (**Giro**, **Contínuo** e
+**Corte**). Depois de cada giro o jogo pergunta quanto ele deixou tonto, e o painel
+mostra as médias. O desenho usa **SDL_GPU** (ou **OpenGL 3.3**, se o SDL_GPU não
+abrir), a interface é **RmlUi**, o som é **espacial** e um script **Luau** responde
+a cada troca de gravidade. Também roda no **navegador** (WebGL2, ver abaixo).
 
-![Cena com gravidade no chão](docs/imagens/chao.png)
+![Primeira pessoa, no chão, com o painel da câmera](docs/imagens/inicio.png)
 
-![Mesma cena na reserva OpenGL](docs/imagens/opengl.png)
+![Terceira pessoa, logo depois de subir para a parede oeste](docs/imagens/terceira-pessoa.png)
+
+![Modo Contínuo, no teto](docs/imagens/continuo.png)
+
+![Parede norte, na reserva OpenGL](docs/imagens/norte-opengl.png)
 
 As escolhas da stack, com as alternativas comparadas, estão no documento
 "Stack C++ com SDL3 e RmlUi para o metroidvania Relatividade".
@@ -24,6 +32,7 @@ As escolhas da stack, com as alternativas comparadas, estão no documento
 | Imagens da interface | SDL3_image (backend stb) | 3.4.10 |
 | Interface | RmlUi + renderizador SDL_GPU ou GL3 oficial | 6.3 |
 | Modelos glTF/GLB | fastgltf | 1.0.2 |
+| Física e personagem | Jolt Physics (só a biblioteca, SSE4.2) | 5.7.0 |
 | Matemática | GLM | 1.0.3 |
 | Áudio espacial | miniaudio | 0.11.26 |
 | Scripts | Luau (VM + compilador, com sandbox) | 0.751 |
@@ -47,7 +56,7 @@ Eles **não instalam nada**: se faltar algo, dizem o que falta e o comando para 
 ./run.sh --check            # só confere as dependências
 ./run.sh --debug            # build Debug com AddressSanitizer e UBSan
 ./run.sh --clean            # apaga a pasta build antes
-./run.sh -- --gravity 2     # o que vem depois de -- vai direto para o jogo
+./run.sh -- --camera 3      # o que vem depois de -- vai direto para o jogo
 ```
 
 A primeira vez baixa as bibliotecas e compila tudo: alguns minutos. Depois fica rápido.
@@ -60,7 +69,7 @@ A primeira vez baixa as bibliotecas e compila tudo: alguns minutos. Depois fica 
 .\run.ps1 -NoAudio
 .\run.ps1 -Test
 .\run.ps1 -Check
-.\run.ps1 -GameArgs '--gravity','2'
+.\run.ps1 -GameArgs '--camera','3'
 ```
 
 Precisa do Visual Studio 2022 (ou Build Tools) com "Desenvolvimento para desktop
@@ -103,21 +112,68 @@ Até lá, `--renderer auto` deve cair para o OpenGL (o macOS vai até o 4.1).
 
 | Controle | Ação |
 | --- | --- |
-| arrastar com o mouse | gira a câmera |
-| roda do mouse | aproxima e afasta |
-| G ou botão "Girar gravidade" | gira o "cima" 90 graus |
-| Espaço ou botão "Pausar giro" | pausa o giro automático |
-| Esc | sai |
+| clique na cena | prende o mouse para olhar (Esc solta) |
+| W A S D ou setas | anda |
+| Shift | corre |
+| Espaço | pula |
+| V | troca entre primeira e terceira pessoa |
+| P | liga e desliga o passeio automático (sobe as quatro escadas sozinho) |
+| R | volta ao início |
+| H | mostra e esconde o painel |
+| 1 a 5 | respondem "quanto esse giro te deixou tonto?" |
+| Esc | solta o mouse; com o mouse solto, sai (só no desktop) |
+
+O painel tem as mesmas abas do protótipo web:
+
+- **Câmera:** primeira ou terceira pessoa, campo de visão, distância da câmera na
+  terceira pessoa, sensibilidade e eixo do mouse, balanço da cabeça, ponto
+  central, nariz virtual e cor por gravidade.
+- **Giro:** o modo (Giro, Contínuo ou Corte), duração e curva do giro,
+  suavização do horizonte, vinheta e seis combinações prontas.
+- **Notas:** média das notas de tontura por câmera e por câmera + modo, e o botão
+  "Copiar notas" (uma nota por linha, para colar na conversa).
+- **Controles:** as teclas, o passeio automático e o driver gráfico em uso.
+
+Ajustes e notas ficam na pasta de dados do jogo (`SDL_GetPrefPath`, no Linux
+`~/.local/share/Raillen/Relatividade/`): `ajustes.txt` e `notas-tontura.tsv`.
 
 Opções de linha de comando:
 
 ```sh
 ./build/relatividade --renderer opengl                    # força a reserva OpenGL (auto | gpu | opengl)
 ./build/relatividade --no-audio                           # sem som
-./build/relatividade --frames 60 --screenshot print.png   # desenha 60 quadros e salva PNG
-./build/relatividade --gravity 2                          # começa de cabeça para baixo (teto)
-./build/relatividade --model caminho/para/modelo.glb      # abre outro GLB dos geradores
+./build/relatividade --camera 3 --mode continuo           # 3ª pessoa, modo Contínuo (giro | continuo | corte)
+./build/relatividade --tour                               # começa no passeio automático
+./build/relatividade --tour --dt 0.0166 --frames 700 --screenshot print.png
+                                                          # passo fixo: o mesmo print sempre
+./build/relatividade --no-panel --no-save                 # sem painel; não lê nem grava ajustes e notas
 ```
+
+## Versão web (navegador)
+
+O mesmo código compila com o Emscripten para WebAssembly. No navegador não existe
+SDL_GPU (o SDL 3.4 não tem backend WebGPU), então o jogo usa o caminho OpenGL,
+que vira **WebGL2**. Os shaders GLSL 330 viram GLSL ES 3.00 ao carregar.
+
+```sh
+# Uma vez: instalar o emsdk (https://emscripten.org/docs/getting_started/downloads.html)
+source /caminho/do/emsdk/emsdk_env.sh
+cmake --preset web
+cmake --build --preset web
+# Sai em build-web/: relatividade.html, relatividade.js e relatividade.wasm
+python3 -m http.server -d build-web 8000   # abra http://localhost:8000/relatividade.html
+```
+
+O que muda em relação ao desktop:
+
+- Só WebGL2 (sem SDL_GPU, sem escolha de `--renderer`).
+- Os assets e os shaders vão embutidos no `.wasm` (cerca de 6 MB).
+- A FreeType é compilada junto (no desktop vem do sistema ou do vcpkg).
+- O mouse só fica preso depois de um clique, e o som só começa depois de um
+  clique: o navegador exige. O botão "Entrar" da página serve para isso.
+- Esc é do navegador: solta o mouse, mas não fecha o jogo.
+- Ajustes e notas ficam só na memória da aba: recarregar a página apaga.
+- Sem opções de linha de comando.
 
 ## Testes
 
@@ -128,9 +184,18 @@ ctest --preset dev
 - `unidade`: carrega a casa-colmeia e confere índices e tamanho; confere que um som
   à direita passa para a esquerda quando a gravidade vira de cabeça para baixo;
   roda Luau, passa a gravidade como `vector` e confere que a sandbox bloqueia
-  `io`, `os.execute` e mudanças nas bibliotecas.
+  `io`, `os.execute` e mudanças nas bibliotecas. Física: o personagem cai e para
+  no chão, anda para onde olha, a troca de gravidade mantém o centro do corpo e
+  gira o referencial, e o passeio automático sobe as quatro escadas e volta ao
+  chão sem cair (cerca de 20 s de jogo). Câmera: altura dos olhos e "cima" na
+  primeira pessoa, câmera atrás da cabeça na terceira, os modos Giro (gira no tempo
+  certo e pede a nota uma vez), Corte (escurece, troca de uma vez, clareia) e
+  Contínuo (no meio da escada o "cima" fica na diagonal), ajustes que viram texto e
+  voltam, e as médias das notas.
 - `fumaca_sdl_gpu` e `fumaca_opengl`: abrem o jogo em cada backend, desenham 30
   quadros e salvam `build/fumaca-gpu.png` e `build/fumaca-opengl.png`.
+- `fumaca_passeio`: 700 quadros do passeio automático com passo fixo, em terceira
+  pessoa, e salva `build/fumaca-passeio.png`.
   Precisam de vídeo. Sem placa de vídeo (CI), use Mesa lavapipe + Xvfb:
 
 ```sh
@@ -147,7 +212,14 @@ run.sh / run.ps1        conferem dependências, compilam e rodam (Linux / Window
 vcpkg.json              FreeType pelo vcpkg (usado no Windows)
 cmake/Dependencies.cmake  bibliotecas e versões
 cmake/Shaders.cmake       GLSL -> SPIR-V no build
-src/main.cpp            janela, escolha do backend, laço do jogo, câmera e gravidade
+src/main.cpp            janela, escolha do backend, laço do jogo (callbacks do SDL3)
+src/game/world.*        a sala: superfícies, caixas, escadas, malha, raio, personagem de caixas
+src/game/player.*       personagem com Jolt CharacterVirtual e troca de gravidade
+src/game/view.*         câmera em 1ª e 3ª pessoa, modos Giro, Contínuo e Corte, vinheta
+src/game/tour.*         passeio automático (mesma rota do protótipo)
+src/game/ratings.*      notas de tontura: médias, texto para copiar, arquivo TSV
+web/shell.html          página da versão web
+tools/gerar_imagens_ui.py  gera assets/ui/vinheta.png e nariz.png
 src/render/backend.h    RenderBackend: o que o jogo pede a qualquer API gráfica
 src/render/gpu_backend.cpp  SDL_GPU: pipeline, alvo de render, cópia para a tela, print
 src/render/gl_backend.cpp   OpenGL 3.3: mesma cena, print
@@ -158,11 +230,11 @@ src/ui.*                RmlUi: contexto, data binding
 shaders/spirv/          mesh.vert e mesh.frag (GLSL 450 -> SPIR-V)
 shaders/gl/             mesh.vert e mesh.frag (GLSL 330, OpenGL)
 assets/models/          casa-colmeia.gltf (PolyCraft)
-assets/ui/              hud.rml e hud.rcss
+assets/ui/              hud.rml e hud.rcss (painel, pergunta de tontura, vinheta, mira, nariz)
 assets/scripts/         main.luau (exemplo: responde à troca de gravidade)
 assets/fonts/           Lato (licença OFL em LICENSE-Lato-OFL.txt)
 tests/                  doctest
-.github/workflows/ci.yml  CI proposto (ainda não executado)
+.github/workflows/ci.yml  CI: Linux (testes e prints) e versão web
 ```
 
 ## Como o quadro é montado
@@ -184,7 +256,8 @@ RmlUi GL3 compõe a interface por cima.
 rede ou sistema, e sem poder mudar as bibliotecas padrão. O C++ oferece a tabela
 `relatividade` (hoje só `relatividade.log`) e chama `on_gravity_changed(nome, cima)`
 quando a gravidade gira; `cima` chega como o tipo `vector` nativo do Luau. O texto
-que a função devolver aparece no painel.
+que a função devolver aparece no topo da tela. A troca vem das escadas: os nomes
+são "Chão", "Parede oeste", "Parede norte" e "Teto".
 
 ```luau
 function on_gravity_changed(nome: string, cima: vector): string
@@ -207,7 +280,12 @@ prédios), ligado ao miniaudio como um nó, como no exemplo `engine_steamaudio.c
 - O renderizador SDL_GPU do RmlUi ainda não faz sombras de caixa, filtros,
   gradientes nem máscaras de recorte.
 - Só a cor base dos materiais; texturas do glTF ainda não são usadas.
-- Física (Jolt), Steam Audio e streaming de mapa ainda não entraram.
+- Steam Audio e streaming de mapa ainda não entraram. A cidade vertical ao fundo,
+  os outros modelos dos geradores (poste, ipê, jacarandá) e o efeito PS1 do
+  protótipo web também ainda não.
+- O personagem da terceira pessoa ainda são caixas.
 - Os scripts ainda não recarregam sem fechar o jogo, e a API `relatividade` tem só `log`.
 - Testado só no Linux, com GPU de software e sem placa de som. Não foi visto numa
   placa de vídeo real e o som não foi ouvido.
+- A versão web compila, mas não foi aberta num navegador de verdade aqui (o
+  ambiente não tem navegador com WebGL).

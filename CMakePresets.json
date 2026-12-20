@@ -11,6 +11,17 @@
       }
     },
     {
+      "name": "web",
+      "displayName": "Navegador (Emscripten, WebGL2)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-web",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "RELATIVIDADE_TESTS": "OFF"
+      }
+    },
+    {
       "name": "debug",
       "inherits": "dev",
       "displayName": "Debug com sanitizers (Linux/macOS)",
@@ -29,6 +40,11 @@
     {
       "name": "debug",
       "configurePreset": "debug"
+    },
+    {
+      "name": "web",
+      "configurePreset": "web",
+      "targets": ["relatividade"]
     }
   ],
   "testPresets": [

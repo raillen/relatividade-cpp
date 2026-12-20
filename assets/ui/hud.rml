@@ -4,20 +4,120 @@
     <link type="text/rcss" href="hud.rcss"/>
 </head>
 <body data-model="hud">
-    <div id="painel">
-        <h1>Relatividade</h1>
-        <p class="sub">esqueleto C++ · SDL3 + RmlUi + Luau · SDL_GPU ou OpenGL</p>
-        <div class="linha"><span class="rotulo">Gravidade</span><span class="valor">{{gravity}}</span></div>
-        <p class="script" data-if="message != ''">{{message}}</p>
-        <div class="linha"><span class="rotulo">Quadros/s</span><span class="valor">{{fps}}</span></div>
-        <div class="linha"><span class="rotulo">Gráficos</span><span class="valor">{{driver}}</span></div>
-        <div class="linha"><span class="rotulo">Áudio</span><span class="valor">{{audio}}</span></div>
-        <div class="linha"><span class="rotulo">Triângulos</span><span class="valor">{{triangles}}</span></div>
-        <button data-event-click="rotate_gravity">Girar gravidade (G)</button>
-        <button data-event-click="toggle_spin">
-            <span data-if="spinning">Pausar giro</span><span data-if="!spinning">Retomar giro</span>
-        </button>
+    <!-- Camadas por cima da cena: vinheta do giro, tela preta do Corte, mira e nariz. -->
+    <img id="vinheta" src="vinheta.png" data-style-opacity="vignette"/>
+    <div id="mira" data-if="center_dot"/>
+    <img id="nariz" src="nariz.png" data-if="nose &amp;&amp; person == 1"/>
+    <div id="preto" data-style-opacity="fade"/>
+
+    <div id="hud">
+        <div class="pilula"><span class="bolinha" data-style-background-color="gravity_color"/>Gravidade: {{gravity}}<span data-if="tour"> · passeio automático</span></div>
+        <div class="pilula">{{person}}ª pessoa</div>
+        <div class="pilula">{{fps}} fps</div>
     </div>
-    <p id="dica">Arraste para girar a câmera · roda do mouse para aproximar · Esc sai</p>
+    <p id="script" data-if="message != ''">{{message}}</p>
+
+    <div id="nota" data-if="rating_open">
+        <div>Quanto esse giro te deixou tonto? <span class="leve">(1 nada · 5 muito)</span></div>
+        <div class="leve">{{rating_route}}</div>
+        <div class="linha-botoes">
+            <button data-event-click="rate(1)">1</button>
+            <button data-event-click="rate(2)">2</button>
+            <button data-event-click="rate(3)">3</button>
+            <button data-event-click="rate(4)">4</button>
+            <button data-event-click="rate(5)">5</button>
+        </div>
+    </div>
+
+    <button id="alternar" data-event-click="toggle_panel">Painel (H)</button>
+
+    <div id="painel" data-if="panel_open">
+        <div class="abas">
+            <button data-class-on="tab == 0" data-event-click="set_tab(0)">Câmera</button>
+            <button data-class-on="tab == 1" data-event-click="set_tab(1)">Giro</button>
+            <button data-class-on="tab == 2" data-event-click="set_tab(2)">Notas</button>
+            <button data-class-on="tab == 3" data-event-click="set_tab(3)">Controles</button>
+        </div>
+
+        <div class="secao" data-if="tab == 0">
+            <div class="seg">
+                <button data-class-on="person == 1" data-event-click="set_person(1)">1ª pessoa</button>
+                <button data-class-on="person == 3" data-event-click="set_person(3)">3ª pessoa</button>
+            </div>
+            <div class="rotulo">Campo de visão <span class="valor">{{fov | format(0)}}°</span></div>
+            <input type="range" min="50" max="110" step="1" data-value="fov"/>
+            <div class="rotulo">Distância na 3ª pessoa <span class="valor">{{distance | format(1)}} m</span></div>
+            <input type="range" min="2" max="9" step="0.1" data-value="distance"/>
+            <div class="rotulo">Sensibilidade do mouse <span class="valor">{{sensitivity | format(2)}}×</span></div>
+            <input type="range" min="0.2" max="3" step="0.05" data-value="sensitivity"/>
+            <label class="marca"><input type="checkbox" data-checked="invert_y"/> Inverter eixo vertical</label>
+            <label class="marca"><input type="checkbox" data-checked="head_bob"/> Balanço da cabeça ao andar</label>
+            <label class="marca"><input type="checkbox" data-checked="center_dot"/> Ponto central (mira)</label>
+            <label class="marca"><input type="checkbox" data-checked="nose"/> Nariz virtual (só 1ª pessoa)</label>
+            <label class="marca"><input type="checkbox" data-checked="color_by_gravity"/> Cor por gravidade</label>
+        </div>
+
+        <div class="secao" data-if="tab == 1">
+            <div class="seg">
+                <button data-class-on="mode == 0" data-event-click="set_mode(0)">Giro</button>
+                <button data-class-on="mode == 1" data-event-click="set_mode(1)">Contínuo</button>
+                <button data-class-on="mode == 2" data-event-click="set_mode(2)">Corte</button>
+            </div>
+            <p class="nota-modo" data-if="mode == 0">A câmera gira até o novo "baixo" no tempo escolhido, no meio da escada.</p>
+            <p class="nota-modo" data-if="mode == 1">A câmera vai inclinando aos poucos enquanto você sobe a escada; não há um momento de giro.</p>
+            <p class="nota-modo" data-if="mode == 2">A tela escurece por um instante e volta já no novo "baixo", como um corte de cena.</p>
+            <div class="rotulo">Duração do giro <span class="valor">{{duration | format(2)}} s</span></div>
+            <input type="range" min="0" max="2" step="0.05" data-value="duration"/>
+            <div class="rotulo">Curva do giro</div>
+            <div class="seg">
+                <button data-class-on="ease == 0" data-event-click="set_ease(0)">Acelera e freia</button>
+                <button data-class-on="ease == 1" data-event-click="set_ease(1)">Freia no fim</button>
+                <button data-class-on="ease == 2" data-event-click="set_ease(2)">Constante</button>
+            </div>
+            <div class="rotulo">Suavização do horizonte <span class="valor">{{horizon | format(2)}} s</span></div>
+            <input type="range" min="0" max="0.6" step="0.02" data-value="horizon"/>
+            <div class="rotulo">Vinheta durante o giro <span class="valor">{{vignette_strength | format(2)}}</span></div>
+            <input type="range" min="0" max="1" step="0.05" data-value="vignette_strength"/>
+            <div class="rotulo">Combinações prontas</div>
+            <div class="grade">
+                <button data-event-click="preset(0)">Confortável</button>
+                <button data-event-click="preset(1)">Rápido</button>
+                <button data-event-click="preset(2)">Contínuo</button>
+                <button data-event-click="preset(3)">Corte</button>
+                <button data-event-click="preset(4)">Sem ajuda</button>
+                <button data-event-click="preset(5)">Padrão</button>
+            </div>
+        </div>
+
+        <div class="secao" data-if="tab == 2">
+            <p class="leve" data-if="note_count == 0">Ainda sem notas. Suba uma escada para ver a primeira pergunta.</p>
+            <div class="tabela" data-if="note_count > 0">
+                <div class="linha-nota cabecalho"><span class="c1">Combinação</span><span class="c2">Média</span><span class="c3"></span><span class="c4">N</span></div>
+                <div class="linha-nota" data-for="row : notes">
+                    <span class="c1">{{row.label}}</span><span class="c2">{{row.mean}}</span>
+                    <span class="c3"><span class="barra" data-style-width="row.bar"/></span><span class="c4">{{row.count}}</span>
+                </div>
+            </div>
+            <div class="linha-botoes">
+                <button data-event-click="copy_notes">Copiar notas</button>
+                <button data-event-click="clear_notes"><span data-if="!clear_armed">Apagar notas</span><span data-if="clear_armed">Clique de novo para apagar</span></button>
+            </div>
+            <p class="leve">{{notes_status}}</p>
+        </div>
+
+        <div class="secao" data-if="tab == 3">
+            <p><b>Clique</b> na cena para olhar com o mouse · <b>Esc</b> solta o mouse</p>
+            <p><b>WASD</b> andar · <b>Shift</b> correr · <b>Espaço</b> pular</p>
+            <p><b>V</b> troca a câmera · <b>P</b> passeio automático · <b>R</b> volta ao início</p>
+            <p><b>H</b> painel · <b>1</b> a <b>5</b> respondem a pergunta de tontura</p>
+            <div class="linha-botoes">
+                <button data-event-click="toggle_tour"><span data-if="!tour">Assistir ao passeio</span><span data-if="tour">Parar o passeio</span></button>
+                <button data-event-click="respawn">Voltar ao início</button>
+            </div>
+            <p class="leve">{{driver}} · áudio: {{audio}}</p>
+        </div>
+    </div>
+
+    <p id="dica" data-if="!captured">Clique na cena para olhar com o mouse · WASD anda · V troca a câmera · P passeio</p>
 </body>
 </rml>

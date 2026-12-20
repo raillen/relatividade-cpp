@@ -1,6 +1,6 @@
-# CI proposto. AINDA NAO FOI EXECUTADO no GitHub (o projeto nao foi enviado).
-# Linux: compila, roda os testes e o teste de fumaca na GPU de software
+# Linux: compila, roda os testes e os testes de fumaca na GPU de software
 # (Mesa lavapipe + Xvfb) nos dois backends, SDL_GPU e OpenGL, e guarda os prints.
+# Web: compila a versao de navegador (Emscripten, WebGL2) e guarda os arquivos.
 # Windows e macOS entram depois que o SDL_shadercross gerar DXIL e MSL.
 name: CI
 
@@ -46,3 +46,39 @@ jobs:
         with:
           name: fumaca
           path: build/fumaca-*.png
+
+  web:
+    runs-on: ubuntu-24.04
+    env:
+      EMSDK_VERSION: 7.0.5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emscripten (emsdk oficial)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Cache das dependencias baixadas
+        uses: actions/cache@v4
+        with:
+          path: build-web/_deps
+          key: deps-web-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Compilar
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          cmake --preset web
+          cmake --build --preset web
+
+      - name: Guardar a versao web
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: |
+            build-web/relatividade.html
+            build-web/relatividade.js
+            build-web/relatividade.wasm

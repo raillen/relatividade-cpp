@@ -11,6 +11,17 @@ glm::mat4 view_projection(const Camera& camera, float aspect) {
            glm::lookAt(camera.eye, camera.target, camera.up);
 }
 
+MeshFragmentUniforms fragment_uniforms(const Lighting& l) {
+    MeshFragmentUniforms u{};
+    u.sun = glm::vec4(glm::normalize(l.sun_direction), l.sun_strength);
+    u.fill = glm::vec4(glm::normalize(l.fill_direction), l.fill_strength);
+    u.hemi_sky = glm::vec4(l.hemisphere_sky, l.hemisphere_strength);
+    u.hemi_ground = glm::vec4(l.hemisphere_ground, 0.0f);
+    u.fog = glm::vec4(l.sky_color, 1.0f);
+    u.fog_range = glm::vec4(l.fog_near, l.fog_far, 0.0f, 0.0f);
+    return u;
+}
+
 bool save_png_rgba(const std::filesystem::path& path, const void* pixels, int width, int height,
                    SDL_PixelFormat format) {
     SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, format, const_cast<void*>(pixels), width * 4);

@@ -38,6 +38,26 @@ FetchContent_Declare(SDL3_image
     GIT_SUBMODULES ""          # nao baixa libpng/libjxl/etc: usamos o stb embutido
     FIND_PACKAGE_ARGS 3.4 CONFIG)
 
+# --- FreeType so na versao web: o RmlUi precisa dela para as fontes. No desktop
+# vem do sistema (apt) ou do vcpkg (Windows). Sem zlib, png, bzip2, brotli e
+# harfbuzz: as fontes do jogo sao TTF simples.
+if(EMSCRIPTEN)
+    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(freetype
+        GIT_REPOSITORY https://github.com/freetype/freetype.git
+        GIT_TAG        VER-2-14-3
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(freetype)
+    if(NOT TARGET Freetype::Freetype)
+        add_library(Freetype::Freetype ALIAS freetype)
+    endif()
+endif()
+
 # --- RmlUi: interface do jogo em RML (parecido com HTML) e RCSS (parecido com CSS)
 set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE)
@@ -77,6 +97,40 @@ FetchContent_Declare(luau
     GIT_TAG        0.751
     GIT_SHALLOW    TRUE)
 
+# --- Jolt Physics: colisao e o personagem (CharacterVirtual com "cima" trocavel)
+# So a biblioteca; nada de testes, exemplos, visualizador ou renderizador de depuracao.
+# Instrucoes SIMD limitadas a SSE4.2 para rodar tambem em PCs antigos (sem AVX).
+set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+set(TARGET_PERFORMANCE_TEST OFF CACHE BOOL "" FORCE)
+set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
+set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
+set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
+set(USE_AVX OFF CACHE BOOL "" FORCE)
+set(USE_AVX2 OFF CACHE BOOL "" FORCE)
+set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+set(USE_LZCNT OFF CACHE BOOL "" FORCE)
+set(USE_TZCNT OFF CACHE BOOL "" FORCE)
+set(USE_F16C OFF CACHE BOOL "" FORCE)
+set(USE_FMADD OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(JoltPhysics
+    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG        v5.7.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  Build)
+
 # --- doctest: testes ------------------------------------------------------------
 set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_Declare(doctest
@@ -84,7 +138,7 @@ FetchContent_Declare(doctest
     GIT_TAG        v2.5.3
     GIT_SHALLOW    TRUE)
 
-FetchContent_MakeAvailable(SDL3 SDL3_image rmlui fastgltf glm miniaudio luau doctest)
+FetchContent_MakeAvailable(SDL3 SDL3_image rmlui fastgltf glm miniaudio luau JoltPhysics doctest)
 
 # O RmlUi nao expoe a pasta Backends como alvo; guardamos o caminho dela.
 FetchContent_GetProperties(rmlui SOURCE_DIR rmlui_SOURCE_DIR)

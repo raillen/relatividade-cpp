@@ -9,19 +9,16 @@
 #include <RmlUi_Renderer_SDL_GPU.h>
 
 #include <cstring>
+#include <vector>
 
 namespace rel {
 
 namespace {
 
-struct SceneUniforms {
-    glm::mat4 view_proj;
-    glm::mat4 model;
-};
-
-struct LightUniforms {
-    glm::vec4 light_dir;
-    glm::vec4 fog_color;
+struct GpuMesh {
+    SDL_GPUBuffer* vertices = nullptr;
+    SDL_GPUBuffer* indices = nullptr;
+    uint32_t index_count = 0;
 };
 
 class SdlGpuBackend final : public RenderBackend {
@@ -30,11 +27,11 @@ public:
 
     bool init(SDL_Window* window, const std::filesystem::path& shader_dir) override;
     void shutdown() override;
-    bool upload_model(const ModelData& model) override;
+    MeshHandle upload_mesh(const ModelData& model) override;
     Rml::RenderInterface* ui_render_interface() override { return ui_.get(); }
 
     bool begin_frame() override;
-    void draw_scene(const Camera& camera) override;
+    void draw_scene(const SceneFrame& frame) override;
     void begin_ui() override { ui_->BeginFrame(cmd_, color_target_, target_w_, target_h_); }
     void end_ui() override { ui_->EndFrame(); }
     bool end_frame(const std::filesystem::path& screenshot) override;
@@ -52,9 +49,7 @@ private:
     SDL_GPUDevice* device_ = nullptr;
     std::unique_ptr<RenderInterface_SDL_GPU> ui_;
     SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
-    SDL_GPUBuffer* vertex_buffer_ = nullptr;
-    SDL_GPUBuffer* index_buffer_ = nullptr;
-    uint32_t index_count_ = 0;
+    std::vector<GpuMesh> meshes_;
 
     SDL_GPUTextureFormat color_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -159,20 +154,25 @@ SDL_GPUShader* SdlGpuBackend::load_shader(const std::filesystem::path& path, SDL
     return shader;
 }
 
-bool SdlGpuBackend::upload_model(const ModelData& model) {
+MeshHandle SdlGpuBackend::upload_mesh(const ModelData& model) {
+    if (model.vertices.empty() || model.indices.empty()) return kNoMesh;
     const auto vb_size = static_cast<Uint32>(model.vertices.size() * sizeof(MeshVertex));
     const auto ib_size = static_cast<Uint32>(model.indices.size() * sizeof(uint32_t));
 
+    GpuMesh mesh;
     SDL_GPUBufferCreateInfo vb_info{SDL_GPU_BUFFERUSAGE_VERTEX, vb_size, 0};
     SDL_GPUBufferCreateInfo ib_info{SDL_GPU_BUFFERUSAGE_INDEX, ib_size, 0};
-    vertex_buffer_ = SDL_CreateGPUBuffer(device_, &vb_info);
-    index_buffer_ = SDL_CreateGPUBuffer(device_, &ib_info);
+    mesh.vertices = SDL_CreateGPUBuffer(device_, &vb_info);
+    mesh.indices = SDL_CreateGPUBuffer(device_, &ib_info);
 
     SDL_GPUTransferBufferCreateInfo tb_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, vb_size + ib_size, 0};
     SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &tb_info);
-    if (!vertex_buffer_ || !index_buffer_ || !transfer) {
+    if (!mesh.vertices || !mesh.indices || !transfer) {
         SDL_Log("Falha ao criar buffers: %s", SDL_GetError());
-        return false;
+        if (mesh.vertices) SDL_ReleaseGPUBuffer(device_, mesh.vertices);
+        if (mesh.indices) SDL_ReleaseGPUBuffer(device_, mesh.indices);
+        if (transfer) SDL_ReleaseGPUTransferBuffer(device_, transfer);
+        return kNoMesh;
     }
     auto* mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(device_, transfer, false));
     std::memcpy(mapped, model.vertices.data(), vb_size);
@@ -182,17 +182,18 @@ bool SdlGpuBackend::upload_model(const ModelData& model) {
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTransferBufferLocation src{transfer, 0};
-    SDL_GPUBufferRegion dst{vertex_buffer_, 0, vb_size};
+    SDL_GPUBufferRegion dst{mesh.vertices, 0, vb_size};
     SDL_UploadToGPUBuffer(copy, &src, &dst, false);
     src.offset = vb_size;
-    dst = {index_buffer_, 0, ib_size};
+    dst = {mesh.indices, 0, ib_size};
     SDL_UploadToGPUBuffer(copy, &src, &dst, false);
     SDL_EndGPUCopyPass(copy);
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(device_, transfer);
 
-    index_count_ = static_cast<uint32_t>(model.indices.size());
-    return true;
+    mesh.index_count = static_cast<uint32_t>(model.indices.size());
+    meshes_.push_back(mesh);
+    return static_cast<MeshHandle>(meshes_.size() - 1);
 }
 
 bool SdlGpuBackend::ensure_targets(uint32_t width, uint32_t height) {
@@ -238,10 +239,11 @@ bool SdlGpuBackend::begin_frame() {
     return ensure_targets(w, h);
 }
 
-void SdlGpuBackend::draw_scene(const Camera& camera) {
+void SdlGpuBackend::draw_scene(const SceneFrame& frame) {
+    const glm::vec3 sky = frame.lighting.sky_color;
     SDL_GPUColorTargetInfo color{};
     color.texture = color_target_;
-    color.clear_color = {kSkyColor.r, kSkyColor.g, kSkyColor.b, kSkyColor.a};
+    color.clear_color = {sky.r, sky.g, sky.b, 1.0f};
     color.load_op = SDL_GPU_LOADOP_CLEAR;
     color.store_op = SDL_GPU_STOREOP_STORE;
 
@@ -254,23 +256,22 @@ void SdlGpuBackend::draw_scene(const Camera& camera) {
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd_, &color, 1, &depth);
-    if (index_count_ > 0) {
-        SceneUniforms scene{};
-        scene.view_proj = view_projection(camera, static_cast<float>(target_w_) / static_cast<float>(target_h_));
-        scene.model = glm::mat4(1.0f);
-
-        LightUniforms light{};
-        light.light_dir = light_direction_and_ambient();
-        light.fog_color = glm::vec4(glm::vec3(kSkyColor), camera.far_plane * 0.6f);
-
-        SDL_BindGPUGraphicsPipeline(pass, pipeline_);
-        SDL_PushGPUVertexUniformData(cmd_, 0, &scene, sizeof(scene));
-        SDL_PushGPUFragmentUniformData(cmd_, 0, &light, sizeof(light));
-        SDL_GPUBufferBinding vb{vertex_buffer_, 0};
-        SDL_GPUBufferBinding ib{index_buffer_, 0};
+    SDL_BindGPUGraphicsPipeline(pass, pipeline_);
+    const MeshFragmentUniforms light = fragment_uniforms(frame.lighting);
+    SDL_PushGPUFragmentUniformData(cmd_, 0, &light, sizeof(light));
+    MeshVertexUniforms vu{};
+    vu.view_proj = view_projection(frame.camera, static_cast<float>(target_w_) / static_cast<float>(target_h_));
+    for (const DrawItem& item : frame.items) {
+        if (item.mesh < 0 || item.mesh >= static_cast<MeshHandle>(meshes_.size())) continue;
+        const GpuMesh& mesh = meshes_[static_cast<std::size_t>(item.mesh)];
+        vu.model = item.transform;
+        vu.tint = item.tint;
+        SDL_PushGPUVertexUniformData(cmd_, 0, &vu, sizeof(vu));
+        SDL_GPUBufferBinding vb{mesh.vertices, 0};
+        SDL_GPUBufferBinding ib{mesh.indices, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        SDL_DrawGPUIndexedPrimitives(pass, index_count_, 1, 0, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(pass, mesh.index_count, 1, 0, 0, 0);
     }
     SDL_EndGPURenderPass(pass);
 }
@@ -328,8 +329,11 @@ void SdlGpuBackend::shutdown() {
     SDL_WaitForGPUIdle(device_);
     if (ui_) ui_->Shutdown();
     ui_.reset();
-    if (vertex_buffer_) SDL_ReleaseGPUBuffer(device_, vertex_buffer_);
-    if (index_buffer_) SDL_ReleaseGPUBuffer(device_, index_buffer_);
+    for (const GpuMesh& m : meshes_) {
+        SDL_ReleaseGPUBuffer(device_, m.vertices);
+        SDL_ReleaseGPUBuffer(device_, m.indices);
+    }
+    meshes_.clear();
     if (color_target_) SDL_ReleaseGPUTexture(device_, color_target_);
     if (depth_target_) SDL_ReleaseGPUTexture(device_, depth_target_);
     if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(device_, pipeline_);
