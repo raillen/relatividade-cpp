@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relatividade</title>
+<meta name="claude:search" content="Versão de navegador do jogo Relatividade, um metroidvania em C++ inspirado na gravura de M. C. Escher. Você anda por uma sala de quatro gravidades, sobe escadas que trocam o chão pela parede ou pelo teto e testa câmeras em primeira e terceira pessoa. Tela cheia com a cena 3D em tons de pedra e um painel de ajustes.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1b1a17;color:#ece6d8;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;outline:none;background:#cdc4b2}
+#capa{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#3a342b 0,#1b1a17 70%)}
+#capa div{width:min(440px,90vw);text-align:center}
+h1{margin:0 0 6px;font-size:40px;line-height:1.05;font-weight:600;letter-spacing:.5px;color:#f2d391}
+p{margin:6px 0;color:#cfc6b4}
+#barra{height:6px;margin:18px 0 8px;background:#3a342b;border-radius:3px;overflow:hidden}
+#barra i{display:block;height:100%;width:0;background:#c4623f;transition:width .2s}
+#estado{font-size:13px;color:#9a917f}
+#entrar{display:none;margin-top:14px;padding:12px 22px;font:inherit;font-weight:600;color:#1b1a17;background:#d0a53e;border:0;border-radius:6px;cursor:pointer;min-height:44px}
+#entrar:focus-visible{outline:3px solid #f2d391;outline-offset:2px}
+.cores{display:flex;gap:6px;justify-content:center;margin-top:14px}
+.cores span{width:28px;height:6px;border-radius:3px}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<section id="capa">
+  <div>
+    <h1>Relatividade</h1>
+    <p>Uma sala onde chão, paredes e teto servem de chão. Suba as escadas e a gravidade troca no meio delas.</p>
+    <div class="cores"><span style="background:#c4623f"></span><span style="background:#3f8f86"></span><span style="background:#d0a53e"></span><span style="background:#7a68a6"></span></div>
+    <div id="barra"><i></i></div>
+    <div id="estado">Carregando o jogo (cerca de 6 MB)…</div>
+    <button id="entrar" type="button">Entrar</button>
+    <p id="dica" style="font-size:13px;margin-top:14px">Clique na cena para olhar com o mouse · WASD anda · Shift corre · Espaço pula · V troca a câmera · P passeio automático · H painel · Esc solta o mouse</p>
+  </div>
+</section>
+<script>
+{
+  const capa = document.getElementById('capa'), barra = document.querySelector('#barra i'),
+        estado = document.getElementById('estado'), entrar = document.getElementById('entrar'),
+        canvas = document.getElementById('canvas');
+  let pronto = false;
+  const mb = (n) => (n / 1048576).toFixed(1).replace('.', ',');
+  window.Module = {
+    canvas,
+    // Mensagens do Emscripten enquanto carrega ("Downloading data... (x/y)" quando houver pacote de dados).
+    setStatus(t) {
+      const m = /\((\d+(?:\.\d+)?)\/(\d+)\)/.exec(t || '');
+      if (m) {
+        barra.style.width = (100 * m[1] / m[2]).toFixed(1) + '%';
+        estado.textContent = `Baixando os dados… ${mb(+m[1])} de ${mb(+m[2])} MB`;
+      } else if (t) {
+        estado.textContent = t.startsWith('Running') ? 'Iniciando…' : 'Carregando o jogo…';
+      }
+    },
+    monitorRunDependencies(left) {
+      if (left === 0 && !pronto) {
+        pronto = true;
+        barra.style.width = '100%';
+        estado.textContent = 'Pronto.';
+        entrar.style.display = 'inline-block';
+        entrar.focus();
+      }
+    },
+    print: (t) => console.log(t),
+    printErr: (t) => console.warn(t),
+  };
+  // O som e o mouse preso so funcionam depois de um clique: por isso o botao Entrar.
+  entrar.addEventListener('click', () => {
+    capa.style.display = 'none';
+    canvas.focus();
+    try {
+      const ctx = window.Module.SDL3?.audioContext || window.Module.miniaudio?.contexts?.[0];
+      ctx?.resume?.();
+    } catch {}
+  });
+  window.addEventListener('error', () => { estado.textContent = 'O jogo não abriu neste navegador. Ele precisa de WebGL2.'; });
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

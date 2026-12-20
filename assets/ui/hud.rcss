@@ -67,8 +67,11 @@ body {
 #script {
     position: absolute;
     top: 48dp;
-    left: 16dp;
+    left: 14dp;
+    padding: 3dp 10dp;
     color: #f2d391;
+    background-color: #12131bc8;
+    border-radius: 10dp;
     font-size: 13dp;
 }
 

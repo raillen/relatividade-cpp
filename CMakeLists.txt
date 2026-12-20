@@ -23,6 +23,14 @@ include(cmake/Shaders.cmake)
 # ---------------------------------------------------------------------------
 # Biblioteca do motor (tudo menos o main), para os testes poderem usar.
 # ---------------------------------------------------------------------------
+set(RELATIVIDADE_GPU_SOURCES
+    src/render/gpu_backend.cpp
+    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_SDL_GPU.cpp)
+if(EMSCRIPTEN)
+    # No navegador nao ha SDL_GPU (o SDL 3.4 nao tem backend WebGPU): so o OpenGL, como WebGL2.
+    set(RELATIVIDADE_GPU_SOURCES "")
+endif()
+
 add_library(relatividade_core STATIC
     src/model.cpp
     src/audio.cpp
@@ -34,14 +42,16 @@ add_library(relatividade_core STATIC
     src/game/view.cpp
     src/game/ratings.cpp
     src/render/common.cpp
-    src/render/gpu_backend.cpp
     src/render/gl_backend.cpp
     # Backends oficiais do RmlUi (vem do pacote do RmlUi):
     # plataforma SDL3, renderizador SDL_GPU e renderizador OpenGL 3 (fallback).
     ${rmlui_SOURCE_DIR}/Backends/RmlUi_Platform_SDL.cpp
-    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_SDL_GPU.cpp
     ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp
+    ${RELATIVIDADE_GPU_SOURCES}
 )
+if(EMSCRIPTEN)
+    target_compile_definitions(relatividade_core PUBLIC RMLUI_PLATFORM_EMSCRIPTEN)
+endif()
 target_include_directories(relatividade_core PUBLIC src ${rmlui_SOURCE_DIR}/Backends)
 target_compile_definitions(relatividade_core PUBLIC RMLUI_SDL_VERSION_MAJOR=3 GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_ENABLE_EXPERIMENTAL)
 target_link_libraries(relatividade_core PUBLIC
@@ -68,14 +78,29 @@ add_executable(relatividade src/main.cpp)
 target_link_libraries(relatividade PRIVATE relatividade_core)
 
 # SDL_GPU: GLSL -> SPIR-V no build. OpenGL: GLSL 330 copiado como texto.
-relatividade_compile_shaders(relatividade
-    shaders/spirv/mesh.vert
-    shaders/spirv/mesh.frag
-)
+if(NOT EMSCRIPTEN)
+    relatividade_compile_shaders(relatividade
+        shaders/spirv/mesh.vert
+        shaders/spirv/mesh.frag
+    )
+endif()
 relatividade_copy_gl_shaders(relatividade
     shaders/gl/mesh.vert
     shaders/gl/mesh.frag
 )
+
+# Versao web: gera relatividade.html, .js e .wasm. Os assets e os shaders
+# OpenGL vao embutidos no .wasm (a pagina do claude.ai nao serve arquivos .data).
+if(EMSCRIPTEN)
+    set_target_properties(relatividade PROPERTIES SUFFIX ".html")
+    target_link_options(relatividade PRIVATE
+        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+        -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB -sMINIFY_HTML=0
+        "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
+        "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/assets@/assets"
+        "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/shaders/gl@/shaders/gl")
+    set_property(TARGET relatividade APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)
+endif()
 
 # Copia assets (modelos, UI, fontes) para perto do executavel a cada build,
 # assim mudar um .rml ou .rcss nao exige recompilar nada.

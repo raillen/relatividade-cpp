@@ -18,7 +18,7 @@
     .\run.ps1 -Test                 # compila e roda os testes
     .\run.ps1 -Check                # so confere as dependencias
     .\run.ps1 -Clean                # apaga a pasta de build antes
-    .\run.ps1 -GameArgs '--gravity','2'
+    .\run.ps1 -GameArgs '--camera','3'
 #>
 [CmdletBinding()]
 param(

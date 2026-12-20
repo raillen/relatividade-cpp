@@ -7,7 +7,7 @@
 
 find_program(GLSLANG_VALIDATOR NAMES glslangValidator glslang
     HINTS $ENV{VULKAN_SDK}/bin)
-if(NOT GLSLANG_VALIDATOR)
+if(NOT GLSLANG_VALIDATOR AND NOT EMSCRIPTEN)
     message(FATAL_ERROR
         "glslangValidator nao encontrado. Instale o Vulkan SDK (Windows/macOS) "
         "ou o pacote glslang-tools (Debian/Ubuntu).")

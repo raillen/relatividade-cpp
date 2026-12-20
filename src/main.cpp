@@ -39,6 +39,10 @@
 #include <sstream>
 #include <string>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "audio.h"
 #include "game/player.h"
 #include "game/ratings.h"
@@ -101,11 +105,19 @@ std::string read_file(const std::filesystem::path& path) {
     return ss.str();
 }
 
+#ifdef __EMSCRIPTEN__
+// No navegador, Esc solta o mouse sem passar pelo jogo: perguntamos ao navegador.
+bool browser_pointer_locked() { return EM_ASM_INT({ return document.pointerLockElement ? 1 : 0; }) != 0; }
+#endif
+
 // Cria a janela para o backend e inicia o backend. Se falhar, desfaz tudo.
 SDL_Window* open_with_backend(RenderBackend& backend, const std::filesystem::path& shader_dir) {
     backend.before_window_created();
-    SDL_Window* window = SDL_CreateWindow("Relatividade", 1280, 720,
-                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | backend.window_flags());
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | backend.window_flags();
+#ifdef __EMSCRIPTEN__
+    flags |= SDL_WINDOW_FILL_DOCUMENT;  // o canvas ocupa a pagina e acompanha o tamanho dela
+#endif
+    SDL_Window* window = SDL_CreateWindow("Relatividade", 1280, 720, flags);
     if (!window) {
         SDL_Log("SDL_CreateWindow falhou: %s", SDL_GetError());
         return nullptr;
@@ -142,6 +154,7 @@ struct App {
     float accumulator = 0.0f;
     float clock = 0.0f;
     float save_timer = 0.0f;
+    float capture_grace = 0.0f;  // tempo para o navegador prender o mouse
     double fps_timer = 0.0;
     int fps_frames = 0;
     int frame = 0;
@@ -331,6 +344,7 @@ bool App::handle(const SDL_Event& ev) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (!s.captured && SDL_SetWindowRelativeMouseMode(window, true)) {
                 s.captured = true;
+                capture_grace = 1.0f;
                 ui.mark_dirty();
             }
             break;
@@ -388,6 +402,15 @@ bool App::iterate() {
     last_ticks = now;
     dt = std::min(dt, 0.1f);
     clock += dt;
+
+#ifdef __EMSCRIPTEN__
+    capture_grace -= dt;
+    if (s.captured && capture_grace <= 0.0f && !browser_pointer_locked()) {
+        SDL_SetWindowRelativeMouseMode(window, false);
+        s.captured = false;
+        ui.mark_dirty();
+    }
+#endif
 
     // Pedidos da interface.
     if (s.request_rate) {
