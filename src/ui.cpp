@@ -27,6 +27,17 @@ void apply_preset(game::ViewSettings& v, int index) {
         case 4:  // Sem ajuda
             v.mode = 0; v.duration = 0.6f; v.ease = 0; v.horizon = 0.0f; v.vignette = 0.0f; v.center_dot = false; v.nose = false;
             break;
+        case 6: {  // Queda (Prey): a coluna "Comecar com" do estudo, FOV 60 vertical
+            const int person = v.person;
+            const game::ViewSettings d;
+            v.mode = 3; v.trigger = 1;
+            v.fall_gravity = d.fall_gravity; v.fall_delay = d.fall_delay; v.fall_duration = d.fall_duration;
+            v.fall_ease = d.fall_ease; v.fall_pivot_eye = d.fall_pivot_eye; v.fall_keep_look = d.fall_keep_look;
+            v.fall_zero_velocity = d.fall_zero_velocity; v.fall_cue = d.fall_cue;
+            v.fov = 60; v.horizon = 0.0f; v.vignette = 0.5f; v.nose = false; v.center_dot = true;
+            v.person = person;
+            break;
+        }
         default: {  // Padrao (mantem a camera escolhida)
             const int person = v.person;
             v = game::ViewSettings{};
@@ -82,6 +93,9 @@ bool Ui::init(SDL_Window* window, Rml::RenderInterface* renderer, const std::fil
     ctor.Bind("tab", &s.tab);
     ctor.Bind("vignette", &s.vignette);
     ctor.Bind("fade", &s.fade);
+    ctor.Bind("cue", &s.cue);
+    ctor.Bind("cue_color", &s.cue_color);
+    ctor.Bind("switch_hint", &s.switch_hint);
     ctor.Bind("rating_open", &s.rating_open);
     ctor.Bind("rating_route", &s.rating_route);
     ctor.Bind("notes", &s.notes);
@@ -103,6 +117,15 @@ bool Ui::init(SDL_Window* window, Rml::RenderInterface* renderer, const std::fil
     ctor.Bind("horizon", &s.view.horizon);
     ctor.Bind("vignette_strength", &s.view.vignette);
     ctor.Bind("color_by_gravity", &s.view.color_by_gravity);
+    ctor.Bind("trigger", &s.view.trigger);
+    ctor.Bind("fall_gravity", &s.view.fall_gravity);
+    ctor.Bind("fall_delay", &s.view.fall_delay);
+    ctor.Bind("fall_duration", &s.view.fall_duration);
+    ctor.Bind("fall_ease", &s.view.fall_ease);
+    ctor.Bind("fall_pivot_eye", &s.view.fall_pivot_eye);
+    ctor.Bind("fall_keep_look", &s.view.fall_keep_look);
+    ctor.Bind("fall_zero_velocity", &s.view.fall_zero_velocity);
+    ctor.Bind("fall_cue", &s.view.fall_cue);
 
     auto event = [&](const char* name, auto fn) {
         ctor.BindEventCallback(name, [this, fn](Rml::DataModelHandle handle, Rml::Event&, const Rml::VariantList& args) {
@@ -115,6 +138,9 @@ bool Ui::init(SDL_Window* window, Rml::RenderInterface* renderer, const std::fil
     event("set_person", [this, arg](const Rml::VariantList& a) { state_.view.person = arg(a) == 3 ? 3 : 1; });
     event("set_mode", [this, arg](const Rml::VariantList& a) { state_.view.mode = arg(a); });
     event("set_ease", [this, arg](const Rml::VariantList& a) { state_.view.ease = arg(a); });
+    event("set_trigger", [this, arg](const Rml::VariantList& a) { state_.view.trigger = arg(a) == 1 ? 1 : 0; });
+    event("set_fall_ease", [this, arg](const Rml::VariantList& a) { state_.view.fall_ease = arg(a); });
+    event("set_pivot_eye", [this, arg](const Rml::VariantList& a) { state_.view.fall_pivot_eye = arg(a) == 1; });
     event("set_tab", [this, arg](const Rml::VariantList& a) { state_.tab = arg(a); });
     event("preset", [this, arg](const Rml::VariantList& a) { apply_preset(state_.view, arg(a)); });
     event("toggle_panel", [this](const Rml::VariantList&) { state_.panel_open = !state_.panel_open; });

@@ -20,6 +20,33 @@ body {
 }
 #preto { background-color: #000000; }
 
+/* Aviso de troca do modo Queda: borda grossa na cor da nova gravidade. */
+#aviso {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-width: 14dp;
+    border-color: #c4623f;
+    opacity: 0;
+}
+
+#troca {
+    position: absolute;
+    left: 50%;
+    top: 58%;
+    width: 220dp;
+    margin-left: -110dp;
+    padding: 6dp 10dp;
+    text-align: center;
+    background-color: #12131bd8;
+    border: 1dp #f2d39180;
+    border-radius: 10dp;
+    font-size: 15dp;
+    color: #f2d391;
+}
+
 #mira {
     position: absolute;
     left: 50%;
@@ -107,7 +134,17 @@ body {
     border-radius: 6dp;
     pointer-events: auto;
     font-size: 14dp;
+    /* O modo Queda tem muitos ajustes: o painel rola com a roda do mouse. */
+    max-height: 86%;
+    overflow-y: auto;
 }
+#painel scrollbarvertical {
+    width: 8dp;
+    margin-left: 4dp;
+}
+#painel scrollbarvertical slidertrack { background-color: #2a2c3a; border-radius: 4dp; }
+#painel scrollbarvertical sliderbar { background-color: #c8a96e; border-radius: 4dp; min-height: 24dp; }
+#painel scrollbarvertical sliderarrowdec, #painel scrollbarvertical sliderarrowinc { height: 0; }
 
 .abas, .seg, .grade, .linha-botoes {
     display: flex;

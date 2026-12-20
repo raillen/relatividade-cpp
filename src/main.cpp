@@ -4,14 +4,15 @@
 // graus e, no meio delas, a gravidade troca para a outra superficie. A camera
 // (primeira ou terceira pessoa) gira junto de um dos tres jeitos: Giro,
 // Continuo ou Corte. Depois de cada giro o jogo pergunta quanto ele deixou
-// tonto, e o painel mostra as medias.
+// tonto, e o painel mostra as medias. O quarto jeito, Queda, segue o Prey de
+// 2006: a gravidade muda aos poucos e voce cai ate a nova superficie.
 //
 // Usa os callbacks de main do SDL3 (SDL_AppInit/Event/Iterate/Quit): assim o
 // mesmo codigo roda no desktop e no navegador (Emscripten), onde o laco
 // principal e do navegador e nao do jogo.
 //
 // Controles: clique na cena para olhar com o mouse, WASD anda, Shift corre,
-// Espaco pula, V troca a camera, P liga o passeio automatico, R volta ao
+// Espaco pula, G troca a gravidade, V troca a camera, P liga o passeio automatico, R volta ao
 // inicio, H mostra o painel, 1 a 5 respondem a pergunta, Esc solta o mouse
 // (e sai, no desktop, se o mouse ja estiver solto).
 //
@@ -19,12 +20,14 @@
 //   --renderer auto|gpu|opengl  auto (padrao) tenta SDL_GPU e cai para OpenGL
 //   --no-audio                  desliga o som
 //   --camera 1|3                comeca em primeira ou terceira pessoa
-//   --mode giro|continuo|corte  jeito de girar a camera
+//   --mode giro|continuo|corte|queda  jeito de girar a camera
+//   --trigger escada|tecla      troca sozinha no meio da escada ou so pela tecla G
 //   --tour                      comeca no passeio automatico
 //   --frames N                  sai depois de N quadros
 //   --dt SEGUNDOS               passo fixo por quadro (testes e prints reproduziveis)
 //   --screenshot ARQ.png        salva o ultimo quadro em PNG
 //   --no-panel                  esconde o painel de ajustes
+//   --tab camera|giro|notas|controles  aba do painel aberta no inicio
 //   --no-save                   nao le nem grava ajustes e notas
 
 #define SDL_MAIN_USE_CALLBACKS 1
@@ -44,6 +47,7 @@
 #endif
 
 #include "audio.h"
+#include "game/director.h"
 #include "game/player.h"
 #include "game/ratings.h"
 #include "game/tour.h"
@@ -68,8 +72,10 @@ struct Options {
     std::filesystem::path screenshot;
     int camera = 0;  // 0 = o que estiver salvo
     int mode = -1;
+    int trigger = -1;
     bool tour = false;
     bool panel = true;
+    int tab = -1;
     bool save = true;
 };
 
@@ -88,9 +94,15 @@ Options parse_args(int argc, char** argv) {
         else if (a == "--camera" && has_next) o.camera = std::atoi(argv[++i]) == 3 ? 3 : 1;
         else if (a == "--mode" && has_next) {
             const std::string m = argv[++i];
-            o.mode = m == "continuo" ? 1 : m == "corte" ? 2 : 0;
+            o.mode = m == "continuo" ? 1 : m == "corte" ? 2 : m == "queda" ? 3 : 0;
+        } else if (a == "--trigger" && has_next) {
+            o.trigger = std::string(argv[++i]) == "tecla" ? 1 : 0;
         } else if (a == "--tour") o.tour = true;
         else if (a == "--no-panel") o.panel = false;
+        else if (a == "--tab" && has_next) {
+            const std::string t = argv[++i];
+            o.tab = t == "giro" ? 1 : t == "notas" ? 2 : t == "controles" ? 3 : 0;
+        }
         else if (a == "--no-save") o.save = false;
     }
     // Testes automaticos nao mexem nos ajustes e notas de quem joga.
@@ -138,6 +150,7 @@ struct App {
     game::Room room;
     std::unique_ptr<game::Player> player;
     game::CameraRig rig;
+    game::GravityDirector director;
     game::Tour tour;
     game::Ratings ratings;
     Audio audio;
@@ -147,6 +160,8 @@ struct App {
     game::RatingRequest asked{game::SurfaceId::Floor, game::SurfaceId::Floor};  // giro da pergunta aberta
     MeshHandle room_colored = kNoMesh, room_plain = kNoMesh, cube = kNoMesh, colmeia = kNoMesh;
     glm::mat4 colmeia_transform{1.0f};
+    glm::vec3 look_forward{0.0f, 0.0f, -1.0f};  // para onde a camera olhou no ultimo quadro (tecla G)
+    bool key_switch = false;                     // G apertado, esperando o proximo quadro
 
     std::filesystem::path data_dir;  // ajustes e notas
     std::string saved_settings;
@@ -245,8 +260,10 @@ bool App::init(int argc, char** argv) {
     }
     if (opt.camera) s.view.person = opt.camera;
     if (opt.mode >= 0) s.view.mode = opt.mode;
+    if (opt.trigger >= 0) s.view.trigger = opt.trigger;
     saved_settings = game::settings_to_text(s.view);
     s.panel_open = opt.panel;
+    if (opt.tab >= 0) s.tab = opt.tab;
     s.driver = backend->description();
     s.audio = audio.backend_name();
     const game::Surface& g = game::surface(player->surface_id());
@@ -267,6 +284,7 @@ void App::set_tour(bool on) {
     if (on) {
         player->respawn();
         rig.reset(*player);
+        director.reset();
         on_switch({player->surface_id(), player->surface_id(), player->center(), player->center()});
     }
     ui.mark_dirty();
@@ -377,9 +395,11 @@ bool App::handle(const SDL_Event& ev) {
                     break;
                 case SDLK_V: s.view.person = s.view.person == 1 ? 3 : 1; ui.mark_dirty(); break;
                 case SDLK_P: set_tour(!s.tour); break;
+                case SDLK_G: key_switch = true; break;
                 case SDLK_R:
                     player->respawn();
                     rig.reset(*player);
+                    director.reset();
                     set_tour(false);
                     on_switch({player->surface_id(), player->surface_id(), player->center(), player->center()});
                     break;
@@ -425,6 +445,7 @@ bool App::iterate() {
         s.request_respawn = false;
         player->respawn();
         rig.reset(*player);
+        director.reset();
         set_tour(false);
         on_switch({player->surface_id(), player->surface_id(), player->center(), player->center()});
     }
@@ -444,16 +465,46 @@ bool App::iterate() {
     }
 
     // --- Fisica em passos fixos de 1/120 s ------------------------------------------
+    // Tecla G: troca para o outro lado da escada ou para a superficie que voce olha.
+    if (key_switch) {
+        key_switch = false;
+        director.request_key(*player, look_forward, s.view);
+    }
+
     accumulator += dt;
     const bool first_person = s.view.person == 1;
+    player->stair_mode = game::GravityDirector::stair_mode(s.view, s.tour);
     while (accumulator >= game::kPhysicsStep) {
         const game::PlayerInput in = s.tour ? tour.input(*player, game::kPhysicsStep, first_person) : keyboard_input();
         if (auto sw = player->step(game::kPhysicsStep, in)) on_switch(*sw);
+        if (auto to = player->take_stair_crossing()) director.request_stair(*to, s.view);
+        if (auto sw = director.update(game::kPhysicsStep, *player, s.view)) on_switch(*sw);
+        if (auto impact = player->take_landing()) {
+            rig.on_landing(*impact);
+            audio.play_landing(*impact);
+        }
         accumulator -= game::kPhysicsStep;
+    }
+    if (auto cue = director.take_cue_started()) audio.play_switch_cue(*cue);
+
+    // Aviso da troca (borda na cor da nova gravidade) e a dica da tecla G na escada.
+    const float cue = director.cue_progress();
+    if (std::abs(cue - s.cue) > 0.004f) {
+        s.cue = cue;
+        s.cue_color = game::surface(director.target()).hex;
+        ui.mark_dirty("cue");
+        ui.mark_dirty("cue_color");
+    }
+    const bool hint = s.view.trigger_mode() == game::Trigger::Key && !s.tour && !director.pending() &&
+                      player->stair_other_side().has_value();
+    if (hint != s.switch_hint) {
+        s.switch_hint = hint;
+        ui.mark_dirty("switch_hint");
     }
 
     // --- Camera ----------------------------------------------------------------------
     const game::ViewResult view = rig.update(dt, clock, *player, room, s.view);
+    look_forward = view.forward;
     if (auto req = rig.take_rating_request()) {
         asked = *req;
         s.rating_open = true;

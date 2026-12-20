@@ -24,6 +24,16 @@ struct Rating {
     bool nose = false;
     bool tour = false;
     std::string from, to;
+    int trigger = 0;  // 0 automatica na escada, 1 tecla G
+    // Modo Queda (gravados sempre; so aparecem no texto quando o modo e Queda).
+    float fall_gravity = 1.0f;
+    float fall_delay = 0.1f;
+    float fall_duration = 0.77f;
+    int fall_ease = 3;
+    bool fall_pivot_eye = true;
+    bool fall_keep_look = true;
+    bool fall_zero_velocity = true;
+    float fall_cue = 0.4f;
 };
 
 struct RatingSummary {
